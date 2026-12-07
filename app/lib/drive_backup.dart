@@ -34,17 +34,25 @@ class DriveBackupService {
 
   final GoogleSignIn _signIn = GoogleSignIn.instance;
   static const _driveScope = 'https://www.googleapis.com/auth/drive.file';
-  bool _initialized = false;
 
-  /// google_sign_in 7.x: initialize() একবারই ডাকতে হয়। OAuth Client ID
-  /// Settings-এ সংরক্ষিত থাকলে সেটি দেওয়া হয়, না থাকলে প্ল্যাটফর্মের
-  /// google-services.json থেকে নেওয়ার চেষ্টা হয়।
+  /// google_sign_in 7.x: initialize() একবারই ডাকতে হয়। Android-এ
+  /// OAuth Client ID অবশ্যই `serverClientId` হিসেবে দিতে হয় —
+  /// `clientId` হিসেবে দিলে "serverClientId must be provided on
+  /// Android" এরর আসে (google-services.json নেই বলে ফলব্যাকও নেই)।
+  /// Settings-এ সংরক্ষিত (বা সার্ভার থেকে আনা) ID-ই দেওয়া হয়।
+  static bool _initialized = false;
+  static String? _initializedWith;
+
   Future<void> _ensureInit() async {
-    if (_initialized) return;
     final p = await SharedPreferences.getInstance();
     final clientId = p.getString('google_client_id');
-    await _signIn.initialize(clientId: clientId);
+    if (_initialized) {
+      if (_initializedWith == clientId) return;
+      throw Exception('Client ID বদলেছে — অ্যাপ বন্ধ করে আবার খুলে কানেক্ট করুন');
+    }
+    await _signIn.initialize(serverClientId: clientId);
     _initialized = true;
+    _initializedWith = clientId;
   }
 
   bool get isConfigured => true; // কনফিগার আছে কি না, signIn চেষ্টায় বোঝা যায়।

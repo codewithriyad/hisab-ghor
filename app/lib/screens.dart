@@ -420,12 +420,12 @@ class _LedgerViewState extends State<LedgerView> {
     final totals = Totals.fromEntries(_entries);
     return Column(children: [
       Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(16),
         child: Row(children: [
           Expanded(child: _sumCard('মোট বাকি', totals.totalBaki, Colors.red)),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Expanded(child: _sumCard('মোট জমা', totals.totalJoma, Colors.green)),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Expanded(child: _sumCard('বাকি আছে', totals.balance, Colors.orange)),
         ]),
       ),
@@ -462,11 +462,12 @@ class _LedgerViewState extends State<LedgerView> {
   }
 
   Widget _sumCard(String label, double amount, Color color) => Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(12)),
+        padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 8),
+        decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(16)),
         child: Column(children: [
-          Text(label, style: TextStyle(color: color, fontSize: 12)),
-          Text(taka(amount), style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 16)),
+          Text(label, style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          Text(taka(amount), style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 30)),
         ]),
       );
 }
