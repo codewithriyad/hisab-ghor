@@ -8,6 +8,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { Pool } = require('pg');
 
+const path = require('path');
 const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-only-change-me';
 const pool = new Pool({
@@ -18,6 +19,12 @@ const pool = new Pool({
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '5mb' }));
+
+// ---------- ওয়েবসাইট: সুপার অ্যাডমিন প্যানেল ----------
+// অ্যাডমিন প্যানেল শুধু ওয়েবসাইটে — অ্যাপে নয়। রুট (/) ও /admin দুটোতেই প্যানেল।
+app.use(express.static(path.join(__dirname, 'public')));
+app.get(['/', '/admin'], (req, res) =>
+  res.sendFile(path.join(__dirname, 'public', 'admin', 'index.html')));
 
 // ---------- DB init + seed ----------
 async function initDb() {
