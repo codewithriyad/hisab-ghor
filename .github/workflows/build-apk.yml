@@ -96,12 +96,16 @@ jobs:
         run: |
           openssl enc -d -aes-256-cbc -pbkdf2 -in hisab-ghor-release.jks.enc -out hisab-ghor-release.jks -pass pass:"$KEYSTORE_ENC_PASS"
           keytool -list -keystore hisab-ghor-release.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS"
+          # storeFile is resolved relative to the app module dir
+          # (app/android/app), while the keystore is decrypted one level
+          # up in app/android — hence the ../ prefix.
           cat > key.properties <<EOF
           storePassword=$KEYSTORE_PASSWORD
           keyPassword=$KEY_PASSWORD
           keyAlias=$KEY_ALIAS
-          storeFile=hisab-ghor-release.jks
+          storeFile=../hisab-ghor-release.jks
           EOF
+          ls -lh ../hisab-ghor-release.jks
           ls -lh hisab-ghor-release.jks key.properties
       - name: Build APK
         working-directory: app
