@@ -25,6 +25,31 @@ app.use(express.json({ limit: '5mb' }));
 app.get('/', (req, res) =>
   res.sendFile('/root/hisab-ghor/panel.html'));
 
+// ---------- গোপনীয়তা নীতি ----------
+// Google OAuth consent screen Publish করতে হোমপেজ ও প্রাইভেসি
+// পলিসির লিংক লাগে, তাই এই পাতাটা এখানেই রাখা আছে।
+app.get('/privacy', (req, res) => res.type('html').send(`<!DOCTYPE html>
+<html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>গোপনীয়তা নীতি — হিসাব ঘর</title>
+<style>body{font-family:sans-serif;max-width:720px;margin:40px auto;padding:0 20px;line-height:1.8;color:#222}h1{font-size:24px}h2{font-size:18px;margin-top:28px}</style>
+</head><body>
+<h1>গোপনীয়তা নীতি — হিসাব ঘর</h1>
+<p>সর্বশেষ হালনাগাদ: ৮ ডিসেম্বর ২০২৬</p>
+<p>হিসাব ঘর (Swap Tech) দোকানের বাকি খাতার হিসাব রাখার অ্যাপ। এই নীতিতে বলা আছে আমরা কী তথ্য রাখি, কোথায় রাখি, আর কী করি না।</p>
+<h2>আমরা কী তথ্য রাখি</h2>
+<p>নাম, মোবাইল নম্বর, দোকানের নাম (দোকানদারের ক্ষেত্রে), এবং বাকি/জমা লেনদেনের তারিখ, টাকার পরিমাণ ও নোট। লগইনের জন্য ৪ সংখ্যার পিনের হ্যাশ রাখা হয়, আসল পিন কোথাও লেখা থাকে না।</p>
+<h2>তথ্য কোথায় থাকে</h2>
+<p>সব তথ্য আমাদের নিজস্ব সার্ভারে (hisabghor.swaptechbd.com) থাকে। ফোনের তথ্য শুধু অফলাইন ক্যাশ।</p>
+<h2>Google Drive ব্যাকআপ</h2>
+<p>আপনি চাইলে নিজের Google অ্যাকাউন্ট কানেক্ট করে নিজের Google Drive-এ ব্যাকআপ রাখতে পারেন। প্রত্যেকের ব্যাকআপ যায় শুধু তার নিজের Drive-এ — কাস্টমারের ব্যাকআপে শুধু তার নিজের হিসাব, দোকানদারের ব্যাকআপে শুধু তার দোকানের হিসাব থাকে। আমরা আপনার Google Drive ফাইল দেখি না, খুলি না, অন্য কাউকে দিই না। Google সাইন-ইন শুধু ব্যাকআপের কাজে ব্যবহার হয়।</p>
+<h2>তথ্য শেয়ার করি না</h2>
+<p>আপনার তথ্য কারো কাছে বিক্রি করা হয় না, বিজ্ঞাপনের কাজে ব্যবহার করা হয় না, আর আপনার অনুমতি ছাড়া তৃতীয় পক্ষকে দেওয়া হয় না।</p>
+<h2>আপনার অধিকার</h2>
+<p>আপনি আপনার হিসাব দেখতে, ভুল এন্ট্রি ঠিক করতে, আর অ্যাকাউন্ট মুছে ফেলতে চাইলে দোকানদার বা আমাদের সাথে যোগাযোগ করতে পারেন।</p>
+<h2>যোগাযোগ</h2>
+<p>Swap Tech — ডাঃ নুরুজ্জামান প্লাজা, কানাগোলি, সাঁথিয়া বাজার, পাবনা। ফোন: ০৯৬৩৯১৬৫৭২৫।</p>
+</body></html>`));
+
 // ---------- DB init + seed ----------
 async function initDb() {
   await pool.query(`
@@ -55,6 +80,16 @@ async function initDb() {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL DEFAULT ''
     );
+    ALTER TABLE ledger ADD COLUMN IF NOT EXISTS payment_method TEXT;
+    CREATE TABLE IF NOT EXISTS expenses (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      shopkeeper_id UUID REFERENCES users(id),
+      amount NUMERIC NOT NULL,
+      note TEXT DEFAULT '',
+      category TEXT DEFAULT '',
+      date DATE NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT now()
+    );
   `);
 }
 
@@ -68,6 +103,19 @@ const entryJson = (e) => ({
   type: e.type, amount: Number(e.amount),
   date: e.date instanceof Date ? e.date.toISOString().slice(0, 10) : e.date,
   note: e.note || '', created_by: e.created_by,
+  payment_method: e.payment_method || null,
+});
+
+// জমার মাধ্যম: শুধু এই তিনটি মানই গ্রহণযোগ্য — অন্য মান এলে NULL রাখা হয়।
+const PAYMENT_METHODS = ['cash', 'bkash', 'nagad'];
+const validPaymentMethod = (v) =>
+  PAYMENT_METHODS.includes(v) ? v : null;
+
+const expenseJson = (e) => ({
+  id: e.id, shopkeeper_id: e.shopkeeper_id, amount: Number(e.amount),
+  note: e.note || '', category: e.category || '',
+  date: e.date instanceof Date ? e.date.toISOString().slice(0, 10) : e.date,
+  created_at: e.created_at instanceof Date ? e.created_at.toISOString() : e.created_at,
 });
 
 // ---------- Auth ----------
@@ -326,16 +374,16 @@ app.get('/api/ledger/totals', auth, async (req, res) => {
 });
 
 app.post('/api/ledger', auth, async (req, res) => {
-  const { customer_id, type, amount, date, note } = req.body || {};
+  const { customer_id, type, amount, date, note, payment_method } = req.body || {};
   if (!(await assertCustomerAccess(req, res, customer_id))) return;
   if (!['baki', 'joma'].includes(type)) return res.status(400).json({ error: 'type বাকি বা জমা হতে হবে' });
   const amt = Number(amount);
   if (!amt || amt <= 0) return res.status(400).json({ error: 'সঠিক টাকার পরিমাণ দিন' });
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return res.status(400).json({ error: 'তারিখ YYYY-MM-DD হতে হবে' });
   const { rows } = await pool.query(
-    `INSERT INTO ledger(customer_id,type,amount,date,note,created_by)
-     VALUES($1,$2,$3,$4,$5,$6) RETURNING *`,
-    [customer_id, type, amt, date, note || '', req.user.id]);
+    `INSERT INTO ledger(customer_id,type,amount,date,note,created_by,payment_method)
+     VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    [customer_id, type, amt, date, note || '', req.user.id, validPaymentMethod(payment_method)]);
   const named = await pool.query(
     `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id WHERE l.id=$1`,
     [rows[0].id]);
@@ -352,14 +400,19 @@ app.put('/api/ledger/:id', auth, async (req, res) => {
   if (req.user.role === 'customer' && cur[0].created_by !== req.user.id) {
     return res.status(403).json({ error: 'দোকানদারের দেওয়া এন্ট্রি শুধু দোকানদারই এডিট করতে পারেন' });
   }
-  const { type, amount, date, note } = req.body || {};
+  const { type, amount, date, note, payment_method } = req.body || {};
   const amt = amount === undefined ? cur[0].amount : Number(amount);
   if (type && !['baki', 'joma'].includes(type)) return res.status(400).json({ error: 'type বাকি বা জমা হতে হবে' });
   if (amount !== undefined && (!amt || amt <= 0)) return res.status(400).json({ error: 'সঠিক টাকার পরিমাণ দিন' });
+  // payment_method না দিলে আগেরটাই থাকে; দিলে বৈধ মান বসে, অবৈধ মান এলে NULL হয়।
+  const hasPm = payment_method !== undefined;
   const { rows } = await pool.query(
     `UPDATE ledger SET type=COALESCE($1,type), amount=$2, date=COALESCE($3,date),
-       note=COALESCE($4,note), updated_at=now() WHERE id=$5 RETURNING *`,
-    [type || null, amt, date || null, note ?? null, req.params.id]);
+       note=COALESCE($4,note),
+       payment_method=CASE WHEN $6 THEN $5 ELSE payment_method END,
+       updated_at=now() WHERE id=$7 RETURNING *`,
+    [type || null, amt, date || null, note ?? null,
+     hasPm ? validPaymentMethod(payment_method) : null, hasPm, req.params.id]);
   const named = await pool.query(
     `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id WHERE l.id=$1`,
     [rows[0].id]);
@@ -374,6 +427,55 @@ app.delete('/api/ledger/:id', auth, async (req, res) => {
     return res.status(403).json({ error: 'দোকানদারের দেওয়া এন্ট্রি শুধু দোকানদারই মুছতে পারেন' });
   }
   await pool.query('DELETE FROM ledger WHERE id=$1', [req.params.id]);
+  res.json({ ok: true });
+});
+
+// ---------- খরচের খাতা (দোকানের নিজের খরচ) ----------
+// শুধু দোকানদার (নিজেরটা) আর মালিক (সবারটা) দেখতে/বানাতে পারে;
+// কাস্টমারের এখানে কোনো কাজ নেই।
+app.get('/api/expenses', auth, async (req, res) => {
+  if (req.user.role === 'customer') {
+    return res.status(403).json({ error: 'খরচের খাতা শুধু দোকানদারের জন্য' });
+  }
+  const rows = req.user.role === 'root'
+    ? (await pool.query(
+        `SELECT * FROM expenses ORDER BY date DESC, created_at DESC`)).rows
+    : (await pool.query(
+        `SELECT * FROM expenses WHERE shopkeeper_id=$1 ORDER BY date DESC, created_at DESC`,
+        [req.user.id])).rows;
+  res.json({ expenses: rows.map(expenseJson) });
+});
+
+app.post('/api/expenses', auth, async (req, res) => {
+  if (req.user.role === 'customer') {
+    return res.status(403).json({ error: 'খরচের খাতা শুধু দোকানদারের জন্য' });
+  }
+  const { amount, note, category, date, shopkeeper_id } = req.body || {};
+  const amt = Number(amount);
+  if (!amt || amt <= 0) return res.status(400).json({ error: 'সঠিক টাকার পরিমাণ দিন' });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return res.status(400).json({ error: 'তারিখ YYYY-MM-DD হতে হবে' });
+  // দোকানদারের খরচ তার নিজের নামেই; মালিক চাইলে অন্য দোকানদারের
+  // নামে খরচ লিখতে পারে (বডিতে shopkeeper_id দিলে)।
+  let ownerId = req.user.id;
+  if (req.user.role === 'root' && shopkeeper_id) {
+    const { rows: target } = await pool.query('SELECT id FROM users WHERE id=$1', [shopkeeper_id]);
+    if (!target.length) return res.status(400).json({ error: 'দোকানদার খুঁজে পাওয়া যায়নি — সঠিক দোকানদার দিন' });
+    ownerId = target[0].id;
+  }
+  const { rows } = await pool.query(
+    `INSERT INTO expenses(shopkeeper_id,amount,note,category,date)
+     VALUES($1,$2,$3,$4,$5) RETURNING *`,
+    [ownerId, amt, note || '', category || '', date]);
+  res.status(201).json({ expense: expenseJson(rows[0]) });
+});
+
+app.delete('/api/expenses/:id', auth, async (req, res) => {
+  const { rows: cur } = await pool.query('SELECT * FROM expenses WHERE id=$1', [req.params.id]);
+  if (!cur.length) return res.status(404).json({ error: 'খরচ পাওয়া যায়নি' });
+  if (req.user.role !== 'root' && cur[0].shopkeeper_id !== req.user.id) {
+    return res.status(403).json({ error: 'এই খরচ মোছার অধিকার নেই' });
+  }
+  await pool.query('DELETE FROM expenses WHERE id=$1', [req.params.id]);
   res.json({ ok: true });
 });
 
