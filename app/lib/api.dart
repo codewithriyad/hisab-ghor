@@ -1,0 +1,194 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'local_db.dart';
+import 'models.dart';
+
+/// সার্ভার API ক্লায়েন্ট — সার্ভারই সত্যের উৎস।
+/// ডিফল্ট সার্ভার: https://hisabghor.swaptechbd.com/api (Settings থেকে বদলানো যায়)।
+class ApiClient {
+  static const defaultServerUrl = 'https://hisabghor.swaptechbd.com/api';
+  static const _kServerUrl = 'server_url';
+  static const _kToken = 'jwt_token';
+  static const _kUser = 'me_json';
+
+  String baseUrl = defaultServerUrl;
+  String? token;
+  AppUser? me;
+
+  Future<void> load() async {
+    final p = await SharedPreferences.getInstance();
+    baseUrl = (p.getString(_kServerUrl) ?? defaultServerUrl).trim();
+    if (baseUrl.endsWith('/')) baseUrl = baseUrl.substring(0, baseUrl.length - 1);
+    token = p.getString(_kToken);
+    final u = p.getString(_kUser);
+    if (u != null) me = AppUser.fromJson(jsonDecode(u));
+  }
+
+  Future<void> setServerUrl(String url) async {
+    final p = await SharedPreferences.getInstance();
+    baseUrl = url.trim();
+    if (baseUrl.endsWith('/')) baseUrl = baseUrl.substring(0, baseUrl.length - 1);
+    await p.setString(_kServerUrl, baseUrl);
+  }
+
+  Future<void> saveSession(String t, AppUser user) async {
+    final p = await SharedPreferences.getInstance();
+    token = t;
+    me = user;
+    await p.setString(_kToken, t);
+    await p.setString(_kUser, jsonEncode(user.toJson()));
+  }
+
+  Future<void> clearSession() async {
+    final p = await SharedPreferences.getInstance();
+    token = null;
+    me = null;
+    await p.remove(_kToken);
+    await p.remove(_kUser);
+  }
+
+  Map<String, String> get _headers => {
+        'Content-Type': 'application/json',
+        if (token != null) 'Authorization': 'Bearer $token',
+      };
+
+  Future<Map<String, dynamic>> _req(
+    String method, String path, [Map<String, dynamic>? body]) async {
+    final uri = Uri.parse('$baseUrl$path');
+    late http.Response r;
+    if (method == 'GET') {
+      r = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 15));
+    } else if (method == 'POST') {
+      r = await http.post(uri, headers: _headers, body: body == null ? null : jsonEncode(body))
+          .timeout(const Duration(seconds: 15));
+    } else if (method == 'PUT') {
+      r = await http.put(uri, headers: _headers, body: body == null ? null : jsonEncode(body))
+          .timeout(const Duration(seconds: 15));
+    } else {
+      r = await http.delete(uri, headers: _headers).timeout(const Duration(seconds: 15));
+    }
+    final decoded = r.body.isEmpty ? <String, dynamic>{} : jsonDecode(r.body);
+    if (r.statusCode >= 400) {
+      throw Exception(decoded is Map ? (decoded['error'] ?? 'সার্ভার ত্রুটি (${r.statusCode})') : 'সার্ভার ত্রুটি');
+    }
+    return decoded is Map<String, dynamic> ? decoded : {'data': decoded};
+  }
+
+  /// লগইন: সার্ভার থেকে JWT নেয়। অফলাইনে/সার্ভার না থাকলে ব্যতিক্রম
+  /// ছোড়ে — কলার তখন লোকাল ক্যাশে লগইন চেষ্টা করে।
+  Future<AppUser> login(String phone, String pin) async {
+    final res = await _req('POST', '/auth/login', {'phone': phone, 'pin': pin});
+    final user = AppUser.fromJson(res['user']);
+    await saveSession('${res['token']}', user);
+    return user;
+  }
+
+  Future<List<AppUser>> listUsers() async {
+    final res = await _req('GET', '/users');
+    return (res['users'] as List).map((e) => AppUser.fromJson(e)).toList();
+  }
+
+  Future<List<AppUser>> listCustomers() async {
+    final res = await _req('GET', '/customers');
+    return (res['customers'] as List).map((e) => AppUser.fromJson(e)).toList();
+  }
+
+  Future<AppUser> createUser(Map<String, dynamic> body) async {
+    final res = await _req('POST', '/users', body);
+    return AppUser.fromJson(res['user']);
+  }
+
+  Future<void> updateUser(String id, Map<String, dynamic> body) async {
+    await _req('PUT', '/users/$id', body);
+  }
+
+  Future<void> deleteUser(String id) async {
+    await _req('DELETE', '/users/$id');
+  }
+
+  Future<void> resetPin(String id, String pin) async {
+    await _req('POST', '/users/$id/reset-pin', {'pin': pin});
+  }
+
+  Future<List<LedgerEntry>> listLedger({String? customerId}) async {
+    final q = customerId == null ? '' : '?customer_id=$customerId';
+    final res = await _req('GET', '/ledger$q');
+    return (res['entries'] as List).map((e) => LedgerEntry.fromJson(e)).toList();
+  }
+
+  Future<Totals> totals({String? customerId}) async {
+    final q = customerId == null ? '' : '?customer_id=$customerId';
+    final res = await _req('GET', '/ledger/totals$q');
+    return Totals.fromJson(res);
+  }
+
+  Future<LedgerEntry> createLedger(Map<String, dynamic> body) async {
+    final res = await _req('POST', '/ledger', body);
+    return LedgerEntry.fromJson(res['entry']);
+  }
+
+  Future<void> updateLedger(String id, Map<String, dynamic> body) async {
+    await _req('PUT', '/ledger/$id', body);
+  }
+
+  Future<void> deleteLedger(String id) async {
+    await _req('DELETE', '/ledger/$id');
+  }
+
+  Future<Map<String, dynamic>> dashboard() async {
+    return _req('GET', '/dashboard');
+  }
+
+  /// সার্ভার থেকে নিজের দেখার অধিকারের ডাটা এক্সপোর্ট (ব্যাকআপের উৎস)।
+  Future<Map<String, dynamic>> exportFromServer() async {
+    return _req('GET', '/backup/export');
+  }
+
+  Future<void> importToServer(Map<String, dynamic> data) async {
+    await _req('POST', '/backup/import', data);
+  }
+}
+
+/// সিঙ্ক: সার্ভার থেকে টানা + কিউয়ে জমা অপারেশন পাঠানো।
+/// কনফ্লিক্টে সার্ভার জেতে — লোকাল ক্যাশ সার্ভারের ডাটা দিয়ে বদলে যায়।
+class SyncService {
+  final ApiClient api;
+  SyncService(this.api);
+
+  Future<String> sync(AppUser me) async {
+    // 1) কিউ পাঠাও
+    final queue = await LocalDb.pendingQueue();
+    for (final row in queue) {
+      final payload = jsonDecode(row['payload'] as String) as Map<String, dynamic>;
+      try {
+        switch (row['op']) {
+          case 'ledger.create':
+            final created = await api.createLedger(payload);
+            await LocalDb.deleteLedgerLocal(payload['local_id'] as String? ?? '');
+            await LocalDb.insertLedgerLocal(created);
+            break;
+          case 'ledger.delete':
+            await api.deleteLedger(payload['id'] as String);
+            break;
+          case 'ledger.update':
+            await api.updateLedger(payload['id'] as String, payload);
+            break;
+        }
+        await LocalDb.dequeue(row['id'] as int);
+      } catch (_) {
+        // সার্ভারে নেই/অধিকার নেই — কিউয়ে রেখে পরে আবার চেষ্টা হবে।
+      }
+    }
+    // 2) সার্ভার থেকে টানো (সার্ভার জেতে)
+    try {
+      final users = await api.listUsers();
+      await LocalDb.saveUsers(users);
+      final entries = await api.listLedger();
+      await LocalDb.replaceLedger(entries);
+      return 'সিঙ্ক সম্পন্ন';
+    } catch (e) {
+      return 'অফলাইন — লোকাল ক্যাশ দেখানো হচ্ছে';
+    }
+  }
+}
