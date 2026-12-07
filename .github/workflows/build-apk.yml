@@ -29,6 +29,9 @@ jobs:
             rsvg-convert -w "$size" -h "$size" assets/brand/icon.svg -o "app/android/app/src/main/res/$dir/ic_launcher.png"
           done
           ls -lh app/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+      - name: Clean stale build files
+        working-directory: app
+        run: flutter clean
       - name: Pub get
         working-directory: app
         run: flutter pub get
