@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'api.dart';
+import 'lang.dart';
 import 'local_db.dart';
 import 'models.dart';
 import 'screens.dart';
@@ -9,6 +10,16 @@ import 'utils.dart';
 /// (ভাড়া, বিদ্যুৎ, মালামাল, যাতায়াত, অন্যান্য)।
 /// শুধু দোকানদার/মালিকের জন্য; কাস্টমারের জন্য নয়।
 const List<String> expenseCategories = ['ভাড়া', 'বিদ্যুৎ', 'মালামাল', 'যাতায়াত', 'অন্যান্য'];
+
+/// খরচের ধরন দেখানোর লেবেল — সার্ভারে/DB-তে বাংলা মানই থাকে,
+/// শুধু পর্দায় ভাষা অনুযায়ী দেখায়।
+String expenseCategoryLabel(String stored) => switch (stored) {
+      'ভাড়া' => Lang.t('cat_rent'),
+      'বিদ্যুৎ' => Lang.t('cat_electricity'),
+      'মালামাল' => Lang.t('cat_goods'),
+      'যাতায়াত' => Lang.t('cat_transport'),
+      _ => Lang.t('cat_other'),
+    };
 
 class ExpenseScreen extends StatefulWidget {
   final ApiClient api;
@@ -55,29 +66,29 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(builder: (c, setS) => AlertDialog(
-            title: const Text('নতুন খরচ'),
+            title: Text(Lang.t('new_expense')),
             content: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 TextField(
                   controller: amountCtrl,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                      labelText: 'টাকার পরিমাণ', border: OutlineInputBorder(), prefixText: '৳ '),
+                  decoration: InputDecoration(
+                      labelText: Lang.t('amount'), border: const OutlineInputBorder(), prefixText: '৳ '),
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   value: category,
-                  decoration: const InputDecoration(
-                      labelText: 'খরচের ধরন', border: OutlineInputBorder()),
+                  decoration: InputDecoration(
+                      labelText: Lang.t('expense_type'), border: const OutlineInputBorder()),
                   items: expenseCategories
-                      .map((x) => DropdownMenuItem(value: x, child: Text(x)))
+                      .map((x) => DropdownMenuItem(value: x, child: Text(expenseCategoryLabel(x))))
                       .toList(),
                   onChanged: (v) => setS(() => category = v ?? category),
                 ),
                 const SizedBox(height: 12),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('তারিখ'),
+                  title: Text(Lang.t('date')),
                   subtitle: Text(bnDate(date)),
                   trailing: const Icon(Icons.calendar_today),
                   onTap: () async {
@@ -90,20 +101,20 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
                 ),
                 TextField(
                   controller: noteCtrl,
-                  decoration: const InputDecoration(labelText: 'নোট', border: OutlineInputBorder()),
+                  decoration: InputDecoration(labelText: Lang.t('note_short'), border: const OutlineInputBorder()),
                 ),
               ]),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('বাতিল')),
-              FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('সংরক্ষণ করুন')),
+              TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Lang.t('cancel'))),
+              FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Lang.t('save'))),
             ],
           )),
     );
     if (ok != true) return;
     final amount = double.tryParse(amountCtrl.text.trim());
     if (amount == null || amount <= 0) {
-      snack(context, 'সঠিক টাকার পরিমাণ দিন');
+      snack(context, Lang.t('enter_amount'));
       return;
     }
     try {
@@ -113,9 +124,9 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
         'date': isoDate(date),
         'note': noteCtrl.text.trim(),
       });
-      snack(context, 'খরচ সংরক্ষিত হয়েছে');
+      snack(context, Lang.t('expense_saved'));
     } catch (e) {
-      snack(context, 'সার্ভারে সংরক্ষণ হয়নি: $e');
+      snack(context, Lang.t('expense_save_failed').replaceAll('{error}', '$e'));
     }
     _load();
   }
@@ -124,11 +135,11 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('খরচ মুছবেন?'),
-        content: Text('${e.category} — ${taka(e.amount)} (${bnDate(parseIso(e.date))})'),
+        title: Text(Lang.t('delete_expense_title')),
+        content: Text('${expenseCategoryLabel(e.category)} — ${taka(e.amount)} (${bnDate(parseIso(e.date))})'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('না')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('হ্যাঁ, মুছুন')),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Lang.t('no'))),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Lang.t('yes_delete'))),
         ],
       ),
     );
@@ -144,11 +155,11 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
   Widget build(BuildContext context) {
     final items = _monthItems;
     return Scaffold(
-      appBar: AppBar(title: const Text('খরচের খাতা')),
+      appBar: AppBar(title: Text(Lang.t('expense_book'))),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _addExpense,
         icon: const Icon(Icons.add),
-        label: const Text('খরচ যোগ করুন'),
+        label: Text(Lang.t('add_expense')),
       ),
       body: Column(children: [
         Padding(
@@ -179,8 +190,8 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
               color: Colors.orange.withOpacity(0.12),
               borderRadius: BorderRadius.circular(16)),
           child: Column(children: [
-            const Text('এই মাসের মোট খরচ',
-                style: TextStyle(color: Colors.orange, fontSize: 15, fontWeight: FontWeight.w600)),
+            Text(Lang.t('month_total_expense'),
+                style: const TextStyle(color: Colors.orange, fontSize: 15, fontWeight: FontWeight.w600)),
             const SizedBox(height: 4),
             Text(taka(_monthTotal),
                 style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.bold, fontSize: 28)),
@@ -189,7 +200,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
         if (_loading) const LinearProgressIndicator(),
         Expanded(
           child: items.isEmpty
-              ? const Center(child: Text('এই মাসে কোনো খরচ নেই'))
+              ? Center(child: Text(Lang.t('no_expenses_month')))
               : ListView.builder(
                   itemCount: items.length,
                   itemBuilder: (c, i) {
@@ -199,7 +210,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
                         backgroundColor: Colors.orange.shade100,
                         child: const Icon(Icons.receipt_long, color: Colors.orange),
                       ),
-                      title: Text('${e.category}  ${taka(e.amount)}'),
+                      title: Text('${expenseCategoryLabel(e.category)}  ${taka(e.amount)}'),
                       subtitle: Text(
                           '${bnDate(parseIso(e.date))}${e.note.isEmpty ? '' : ' — ${e.note}'}'),
                       trailing: IconButton(

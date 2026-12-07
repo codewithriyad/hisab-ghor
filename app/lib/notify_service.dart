@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
+import 'lang.dart';
 import 'models.dart';
 import 'utils.dart';
 
@@ -38,19 +39,19 @@ class NotifyService {
       final b = kv.value.where((e) => e.isBaki).fold(0.0, (s, e) => s + e.amount);
       final j = kv.value.where((e) => !e.isBaki).fold(0.0, (s, e) => s + e.amount);
       final parts = <String>[];
-      if (b > 0) parts.add('${taka(b)} বাকি');
-      if (j > 0) parts.add('${taka(j)} জমা');
+      if (b > 0) parts.add(Lang.t('notify_baki').replaceAll('{amount}', taka(b)));
+      if (j > 0) parts.add(Lang.t('notify_joma').replaceAll('{amount}', taka(j)));
       return '${kv.key}: ${parts.join(', ')}';
     }).join('\n');
     await _plugin.show(
       id: 1001,
-      title: 'হিসাব ঘর — নতুন এন্ট্রি',
+      title: Lang.t('notify_title'),
       body: lines,
-      notificationDetails: const NotificationDetails(
+      notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           'hisab-ghor-entries',
-          'নতুন এন্ট্রি',
-          channelDescription: 'কাস্টমার নতুন বাকি/জমা দিলে জানান',
+          Lang.t('notify_channel'),
+          channelDescription: Lang.t('notify_channel_desc'),
           importance: Importance.high,
           priority: Priority.high,
         ),
@@ -64,6 +65,8 @@ class NotifyService {
 Future<bool> checkNewEntries() async {
   try {
     final p = await SharedPreferences.getInstance();
+    // ব্যাকগ্রাউন্ডে সেভ করা ভাষা প্রয়োগ করো (নোটিফিকেশনের লেখার জন্য)।
+    Lang.code.value = p.getString('app_language') ?? 'bn';
     // ডিফল্ট চালু — শুধু Settings থেকে স্পষ্টভাবে বন্ধ করলেই থামে।
     if (p.getBool('notify_enabled') == false) return true;
     final meJson = p.getString('me_json');

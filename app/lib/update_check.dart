@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:ota_update/ota_update.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'lang.dart';
 
 /// ফোর্স অটো-আপডেট: GitHub রিলিজে নতুন সংস্করণ থাকলে হোম
 /// স্ক্রিনের বদলে আপডেট স্ক্রিন দেখায় — আপডেট না করলে অ্যাপ
@@ -108,14 +109,13 @@ class _ForceUpdateScreenState extends State<ForceUpdateScreen> {
         case OtaStatus.PERMISSION_NOT_GRANTED_ERROR:
           setState(() {
             _busy = false;
-            _error =
-                'ফোনের সেটিংসে গিয়ে এই অ্যাপের জন্য "অজানা অ্যাপ ইনস্টল" চালু করুন, তারপর আবার চাপুন।';
+            _error = Lang.t('unknown_install_perm');
           });
           break;
         default:
           setState(() {
             _busy = false;
-            _error = 'ডাউনলোড হয়নি — নেট দেখে আবার চাপুন।';
+            _error = Lang.t('download_failed');
           });
       }
     });
@@ -129,11 +129,11 @@ class _ForceUpdateScreenState extends State<ForceUpdateScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Icon(Icons.system_update, size: 72, color: Colors.teal),
           const SizedBox(height: 16),
-          const Text('নতুন সংস্করণ এসেছে',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+          Text(Lang.t('update_available'),
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
           Text(
-            'হিসাব ঘর ${widget.version} এসেছে। নতুন ফিচার পেতে এখনই আপডেট করুন — আপডেট না করলে অ্যাপ চলবে না।',
+            Lang.t('update_body').replaceAll('{version}', widget.version),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 20),
@@ -141,12 +141,12 @@ class _ForceUpdateScreenState extends State<ForceUpdateScreen> {
             LinearProgressIndicator(
                 value: _progress > 0 ? _progress / 100 : null),
             const SizedBox(height: 8),
-            Text('ডাউনলোড হচ্ছে… $_progress%'),
+            Text(Lang.t('downloading').replaceAll('{progress}', '$_progress')),
           ] else
             FilledButton.icon(
               onPressed: _startUpdate,
               icon: const Icon(Icons.download),
-              label: const Text('এখনই আপডেট করুন'),
+              label: Text(Lang.t('update_now')),
             ),
           if (_error != null) ...[
             const SizedBox(height: 12),

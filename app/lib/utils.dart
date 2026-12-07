@@ -1,7 +1,11 @@
 /// হিসাব ঘর — শেয়ার্ড হেলপার: বাংলা সংখ্যা, টাকা ও তারিখ ফরম্যাট।
+/// ভাষা অনুযায়ী: 'bn' হলে বাংলা অঙ্ক (০-৯), 'en' হলে লাতিন অঙ্ক।
+import 'lang.dart';
+
 const _bnDigits = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
 
 String bn(String input) {
+  if (Lang.isEn) return input;
   final buf = StringBuffer();
   for (final ch in input.split('')) {
     final d = int.tryParse(ch);
@@ -39,8 +43,15 @@ const _bnMonths = [
   'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর',
 ];
 
-/// মাসের নাম বাংলায়: "ডিসেম্বর ২০২৫"।
-String bnMonthYear(DateTime d) => '${_bnMonths[d.month - 1]} ${bn('${d.year}')}';
+const _enMonths = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+/// মাসের নাম ভাষা অনুযায়ী: "ডিসেম্বর ২০২৫" / "December 2025"।
+String bnMonthYear(DateTime d) => Lang.isEn
+    ? '${_enMonths[d.month - 1]} ${d.year}'
+    : '${_bnMonths[d.month - 1]} ${bn('${d.year}')}';
 
 /// "yyyy-MM" আকারের মাস-চাবি।
 String monthKey(DateTime d) =>
@@ -54,7 +65,7 @@ String monthKey(DateTime d) =>
 enum BackupScope { ownLedger, shop, all }
 
 String backupScopeBn(BackupScope s) => switch (s) {
-      BackupScope.ownLedger => 'শুধু আমার নিজের হিসাব',
-      BackupScope.shop => 'আমার দোকানের সব কাস্টমারের হিসাব',
-      BackupScope.all => 'সব দোকান ও সব কাস্টমারের হিসাব',
+      BackupScope.ownLedger => Lang.t('scope_own'),
+      BackupScope.shop => Lang.t('scope_shop'),
+      BackupScope.all => Lang.t('scope_all'),
     };

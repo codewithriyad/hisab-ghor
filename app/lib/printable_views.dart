@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'lang.dart';
 import 'models.dart';
 import 'utils.dart';
 
@@ -71,9 +72,9 @@ class LedgerPdfView extends StatelessWidget {
       color: const Color(0xFFF7F3EA),
       padding: const EdgeInsets.all(24),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _pdfHeader(shopName, 'হিসাব ঘর — কাস্টমারের হিসাব', [
-          'নাম: ${customer.name}   •   মোবাইল: ${bn(customer.phone)}',
-          'তারিখ: ${bnDate(DateTime.now())}',
+        _pdfHeader(shopName, Lang.t('pdf_ledger_title'), [
+          Lang.t('pdf_name_mobile').replaceAll('{name}', customer.name).replaceAll('{phone}', bn(customer.phone)),
+          Lang.t('pdf_date').replaceAll('{date}', bnDate(DateTime.now())),
         ]),
         Table(
           border: TableBorder.all(color: Colors.grey.shade400),
@@ -84,20 +85,20 @@ class LedgerPdfView extends StatelessWidget {
             3: FixedColumnWidth(90),
           },
           children: [
-            _pdfTableHeader(['তারিখ', 'বিবরণ', 'বাকি', 'জমা']),
+            _pdfTableHeader([Lang.t('date'), Lang.t('description'), Lang.t('baki'), Lang.t('joma')]),
             for (final e in sorted)
               _pdfTableRow([
                 bnDate(parseIso(e.date)),
-                '${e.isBaki ? 'বাকি' : 'জমা'}${e.note.isEmpty ? '' : ' — ${e.note}'}${e.paymentMethodBn.isEmpty ? '' : ' (${e.paymentMethodBn})'}',
+                '${e.isBaki ? Lang.t('baki') : Lang.t('joma')}${e.note.isEmpty ? '' : ' — ${e.note}'}${e.paymentMethodBn.isEmpty ? '' : ' (${e.paymentMethodBn})'}',
                 e.isBaki ? taka(e.amount) : '',
                 e.isBaki ? '' : taka(e.amount),
               ]),
           ],
         ),
         _pdfTotalsRow([
-          ('মোট বাকি', totals.totalBaki),
-          ('মোট জমা', totals.totalJoma),
-          ('বাকি আছে', totals.balance),
+          (Lang.t('total_baki'), totals.totalBaki),
+          (Lang.t('total_joma'), totals.totalJoma),
+          (Lang.t('balance_due'), totals.balance),
         ]),
       ]),
     );
@@ -120,9 +121,9 @@ class MonthlyPdfView extends StatelessWidget {
       color: const Color(0xFFF7F3EA),
       padding: const EdgeInsets.all(24),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _pdfHeader(shopName, 'মাসিক রিপোর্ট — ${bnMonthYear(month)}', [
+        _pdfHeader(shopName, Lang.t('pdf_monthly_title').replaceAll('{month}', bnMonthYear(month)), [
           ownerName,
-          'মোট লেনদেন: ${bn('${sorted.length}')}টি',
+          Lang.t('total_transactions').replaceAll('{count}', bn('${sorted.length}')),
         ]),
         Table(
           border: TableBorder.all(color: Colors.grey.shade400),
@@ -134,21 +135,21 @@ class MonthlyPdfView extends StatelessWidget {
             4: FixedColumnWidth(80),
           },
           children: [
-            _pdfTableHeader(['তারিখ', 'কাস্টমার', 'বিবরণ', 'বাকি', 'জমা']),
+            _pdfTableHeader([Lang.t('date'), Lang.t('customer'), Lang.t('description'), Lang.t('baki'), Lang.t('joma')]),
             for (final e in sorted)
               _pdfTableRow([
                 bnDate(parseIso(e.date)),
                 e.customerName,
-                '${e.isBaki ? 'বাকি' : 'জমা'}${e.note.isEmpty ? '' : ' — ${e.note}'}${e.paymentMethodBn.isEmpty ? '' : ' (${e.paymentMethodBn})'}',
+                '${e.isBaki ? Lang.t('baki') : Lang.t('joma')}${e.note.isEmpty ? '' : ' — ${e.note}'}${e.paymentMethodBn.isEmpty ? '' : ' (${e.paymentMethodBn})'}',
                 e.isBaki ? taka(e.amount) : '',
                 e.isBaki ? '' : taka(e.amount),
               ]),
           ],
         ),
         _pdfTotalsRow([
-          ('মোট বাকি', totals.totalBaki),
-          ('মোট জমা', totals.totalJoma),
-          ('নিট', totals.balance),
+          (Lang.t('total_baki'), totals.totalBaki),
+          (Lang.t('total_joma'), totals.totalJoma),
+          (Lang.t('net'), totals.balance),
         ]),
       ]),
     );

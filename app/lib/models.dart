@@ -1,4 +1,5 @@
 /// হিসাব ঘর — ডাটা মডেল। সার্ভারই সত্যের উৎস; ফোনের SQLite শুধু ক্যাশ।
+import 'lang.dart';
 
 class AppUser {
   final String id; // সার্ভার id (UUID)
@@ -21,10 +22,11 @@ class AppUser {
   bool get isShopkeeper => role == 'shopkeeper';
   bool get isCustomer => role == 'customer';
 
+  /// রোল ভাষা অনুযায়ী: মালিক/Owner, দোকানদার/Shopkeeper, কাস্টমার/Customer।
   String get roleBn => switch (role) {
-        'root' => 'মালিক',
-        'shopkeeper' => 'দোকানদার',
-        _ => 'কাস্টমার',
+        'root' => Lang.t('role_owner'),
+        'shopkeeper' => Lang.t('role_shopkeeper'),
+        _ => Lang.t('role_customer'),
       };
 
   factory AppUser.fromJson(Map<String, dynamic> j) => AppUser(
@@ -76,11 +78,11 @@ class LedgerEntry {
 
   bool get isBaki => type == 'baki';
 
-  /// জমার মাধ্যম বাংলায়: ক্যাশ / বিকাশ / নগদ।
+  /// জমার মাধ্যম ভাষা অনুযায়ী: ক্যাশ/Cash, বিকাশ/bKash, নগদ/Nagad।
   String get paymentMethodBn => switch (paymentMethod) {
-        'cash' => 'ক্যাশ',
-        'bkash' => 'বিকাশ',
-        'nagad' => 'নগদ',
+        'cash' => Lang.t('pay_cash'),
+        'bkash' => Lang.t('pay_bkash'),
+        'nagad' => Lang.t('pay_nagad'),
         _ => '',
       };
 

@@ -1,10 +1,13 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 import 'api.dart';
 import 'backup_scheduler.dart';
 import 'expense_screen.dart';
+import 'lang.dart';
 import 'models.dart';
 import 'report_screen.dart';
 import 'screens.dart';
@@ -50,6 +53,8 @@ class _HisabGhorAppState extends State<HisabGhorApp> {
     await api.load();
     final p = await SharedPreferences.getInstance();
     _dark = p.getBool('dark_mode') ?? false;
+    // ভাষা — Settings থেকে সেভ করা, না থাকলে বাংলা (ডিফল্ট)।
+    Lang.code.value = p.getString('app_language') ?? 'bn';
     setState(() => _loading = false);
   }
 
@@ -75,8 +80,18 @@ class _HisabGhorAppState extends State<HisabGhorApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'হিসাব ঘর',
+    // ভাষা বদলালে পুরো অ্যাপ সাথে সাথে রি-বিল্ড হয় (রিস্টার্ট লাগে না)।
+    return ValueListenableBuilder<String>(
+      valueListenable: Lang.code,
+      builder: (context, langCode, _) => MaterialApp(
+      title: Lang.t('app_name'),
+      locale: Locale(langCode == 'en' ? 'en' : 'bn'),
+      supportedLocales: const [Locale('bn'), Locale('en')],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
@@ -146,6 +161,7 @@ class _HisabGhorAppState extends State<HisabGhorApp> {
           : me == null
               ? LoginScreen(api: api, onLoggedIn: _onLoggedIn)
               : HomeScreen(api: api, me: me!, syncMsg: _syncMsg, onLogout: _logout, onSynced: (m) => setState(() => _syncMsg = m), darkMode: _dark, onDarkModeChanged: _setDark),
+      ),
     );
   }
 }
@@ -165,11 +181,11 @@ class OwnerWebNotice extends StatelessWidget {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Icon(Icons.store, size: 64, color: Color(0xFFC9A227)),
           const SizedBox(height: 16),
-          const Text('প্যানেল অ্যাপে নেই',
+          Text(Lang.t('owner_panel_title'),
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
           const SizedBox(height: 12),
-          Text('${me.name} — আপনি মালিক। সবার ডাটা দেখতে, এডিট/ডিলিট করতে ও পিন রিসেট করতে ওয়েবসাইটের প্যানেল ব্যবহার করুন।',
+          Text(Lang.t('owner_panel_body').replaceAll('{name}', me.name),
               textAlign: TextAlign.center),
           const SizedBox(height: 16),
           Container(
@@ -182,13 +198,13 @@ class OwnerWebNotice extends StatelessWidget {
                 style: TextStyle(color: Color(0xFFC9A227), fontSize: 18, fontWeight: FontWeight.bold)),
           ),
           const SizedBox(height: 16),
-          const Text('অ্যাপটি শুধু কাস্টমার ও দোকানদারের জন্য।',
-              style: TextStyle(color: Colors.grey)),
+          Text(Lang.t('owner_panel_note'),
+              style: const TextStyle(color: Colors.grey)),
           const SizedBox(height: 24),
           FilledButton.icon(
             onPressed: onLogout,
             icon: const Icon(Icons.logout),
-            label: const Text('লগআউট করুন'),
+            label: Text(Lang.t('logout_btn')),
           ),
         ]),
       ),
@@ -242,7 +258,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('হিসাব ঘর'),
+          Text(Lang.t('app_name')),
           Text('${me.name} • ${me.roleBn}', style: const TextStyle(fontSize: 12)),
         ]),
         // মালিকের জন্য সিঙ্ক/সেটিংস নেই — তার কাজ শুধু ওয়েবসাইটে।
@@ -251,7 +267,7 @@ class _HomeScreenState extends State<HomeScreen> {
             IconButton(
               iconSize: 30,
               icon: const Icon(Icons.bar_chart),
-              tooltip: 'মাসিক রিপোর্ট',
+              tooltip: Lang.t('monthly_report'),
               onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => ReportScreen(api: api, me: me)),
@@ -261,7 +277,7 @@ class _HomeScreenState extends State<HomeScreen> {
             IconButton(
               iconSize: 30,
               icon: const Icon(Icons.receipt_long),
-              tooltip: 'খরচের খাতা',
+              tooltip: Lang.t('expense_book'),
               onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => ExpenseScreen(api: api, me: me)),
@@ -271,7 +287,7 @@ class _HomeScreenState extends State<HomeScreen> {
             IconButton(
               iconSize: 30,
               icon: const Icon(Icons.sync),
-              tooltip: 'সার্ভার থেকে সিঙ্ক',
+              tooltip: Lang.t('tooltip_sync'),
               onPressed: () async {
                 final m = await SyncService(api).sync(me);
                 onSynced(m);
@@ -284,13 +300,13 @@ class _HomeScreenState extends State<HomeScreen> {
             IconButton(
               iconSize: 30,
               icon: const Icon(Icons.settings),
-              tooltip: 'সেটিংস ও ব্যাকআপ',
+              tooltip: Lang.t('settings_backup'),
               onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => SettingsScreen(api: api, me: me, darkMode: widget.darkMode, onDarkModeChanged: widget.onDarkModeChanged)),
               ),
             ),
-          IconButton(iconSize: 30, icon: const Icon(Icons.logout), tooltip: 'লগআউট', onPressed: onLogout),
+          IconButton(iconSize: 30, icon: const Icon(Icons.logout), tooltip: Lang.t('logout'), onPressed: onLogout),
         ],
       ),
       body: Column(children: [

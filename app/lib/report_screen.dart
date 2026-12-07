@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'api.dart';
+import 'lang.dart';
 import 'local_db.dart';
 import 'models.dart';
 import 'pdf_share.dart';
@@ -53,13 +54,13 @@ class _ReportScreenState extends State<ReportScreen> {
     final names = byCustomer.keys.toList()..sort();
     return Scaffold(
       appBar: AppBar(
-        title: const Text('মাসিক রিপোর্ট'),
+        title: Text(Lang.t('monthly_report')),
         actions: [
           if (entries.isNotEmpty)
             IconButton(
               iconSize: 28,
               icon: const Icon(Icons.picture_as_pdf),
-              tooltip: 'রিপোর্ট PDF পাঠান',
+              tooltip: Lang.t('send_report_pdf'),
               onPressed: () {
                 Navigator.push(
                   context,
@@ -101,25 +102,25 @@ class _ReportScreenState extends State<ReportScreen> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(children: [
-            Expanded(child: _card('মোট বাকি', totals.totalBaki, Colors.red)),
+            Expanded(child: _card(Lang.t('total_baki'), totals.totalBaki, Colors.red)),
             const SizedBox(width: 10),
-            Expanded(child: _card('মোট জমা', totals.totalJoma, Colors.green)),
+            Expanded(child: _card(Lang.t('total_joma'), totals.totalJoma, Colors.green)),
             const SizedBox(width: 10),
-            Expanded(child: _card('নিট', totals.balance, Colors.orange)),
+            Expanded(child: _card(Lang.t('net'), totals.balance, Colors.orange)),
           ]),
         ),
         Padding(
           padding: const EdgeInsets.all(16),
           child: Align(
             alignment: Alignment.centerLeft,
-            child: Text('মোট লেনদেন: ${bn('${entries.length}')}টি',
+            child: Text(Lang.t('total_transactions').replaceAll('{count}', bn('${entries.length}')),
                 style: const TextStyle(fontSize: 15)),
           ),
         ),
         if (_loading) const LinearProgressIndicator(),
         Expanded(
           child: entries.isEmpty
-              ? const Center(child: Text('এই মাসে কোনো লেনদেন নেই'))
+              ? Center(child: Text(Lang.t('no_transactions_month')))
               : widget.me.isCustomer
                   ? _entryList(entries)
                   : ListView.builder(
@@ -130,14 +131,14 @@ class _ReportScreenState extends State<ReportScreen> {
                         return ListTile(
                           leading: CircleAvatar(child: Text(n.isEmpty ? '?' : n.characters.first)),
                           title: Text(n),
-                          subtitle: Text('${bn('${byCustomer[n]!.length}')}টি লেনদেন'),
+                          subtitle: Text(Lang.t('transactions_count').replaceAll('{count}', bn('${byCustomer[n]!.length}'))),
                           trailing: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
-                              Text('বাকি ${taka(t.totalBaki)}',
+                              Text(Lang.t('baki_amount').replaceAll('{amount}', taka(t.totalBaki)),
                                   style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-                              Text('জমা ${taka(t.totalJoma)}',
+                              Text(Lang.t('joma_amount').replaceAll('{amount}', taka(t.totalJoma)),
                                   style: const TextStyle(color: Colors.green)),
                             ],
                           ),
@@ -171,7 +172,7 @@ class _ReportScreenState extends State<ReportScreen> {
               child: Icon(e.isBaki ? Icons.shopping_bag : Icons.payments,
                   color: e.isBaki ? Colors.red : Colors.green),
             ),
-            title: Text('${e.isBaki ? 'বাকি' : 'জমা'}  ${taka(e.amount)}'),
+            title: Text('${e.isBaki ? Lang.t('baki') : Lang.t('joma')}  ${taka(e.amount)}'),
             subtitle: Text('${bnDate(parseIso(e.date))}'
                 '${e.paymentMethodBn.isEmpty ? '' : ' • ${e.paymentMethodBn}'}'
                 '${e.note.isEmpty ? '' : ' — ${e.note}'}'),

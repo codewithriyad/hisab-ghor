@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'lang.dart';
 import 'models.dart';
 import 'utils.dart';
 
@@ -48,7 +49,7 @@ class DriveBackupService {
     final clientId = p.getString('google_client_id');
     if (_initialized) {
       if (_initializedWith == clientId) return;
-      throw Exception('Client ID বদলেছে — অ্যাপ বন্ধ করে আবার খুলে কানেক্ট করুন');
+      throw Exception(Lang.t('client_id_changed'));
     }
     await _signIn.initialize(serverClientId: clientId);
     _initialized = true;
@@ -96,14 +97,14 @@ class DriveBackupService {
   /// JSON এক্সপোর্ট ব্যবহার করুন (macOS-এ চলে)।
   Future<String> connect() async {
     if (Platform.isWindows || Platform.isLinux) {
-      throw Exception('এই কম্পিউটারে Google Drive কানেক্ট সমর্থিত নয় — JSON এক্সপোর্ট ব্যবহার করুন');
+      throw Exception(Lang.t('drive_not_supported'));
     }
     await _ensureInit();
     final account = await _signIn.authenticate(scopeHint: [_driveScope]);
     final authz = await account.authorizationClient.authorizationForScopes([_driveScope]);
     final token = authz?.accessToken;
     if (token == null) {
-      throw Exception('গুগল থেকে অ্যাক্সেস টোকেন পাওয়া যায়নি — OAuth Client ID সেটআপ করুন (Settings দেখুন)');
+      throw Exception(Lang.t('drive_token_failed'));
     }
     final p = await SharedPreferences.getInstance();
     await p.setString(_kDriveEmail, account.email);
@@ -174,7 +175,7 @@ class DriveBackupService {
       Uri.parse('https://www.googleapis.com/drive/v3/files?q=$q&fields=files(id,name)'),
       headers: _authHeaders(token),
     );
-    if (r.statusCode != 200) throw Exception('Drive ফোল্ডার খুঁজতে ব্যর্থ (${r.statusCode})');
+    if (r.statusCode != 200) throw Exception(Lang.t('drive_folder_find_failed').replaceAll('{code}', '${r.statusCode}'));
     final files = (jsonDecode(r.body)['files'] as List);
     if (files.isNotEmpty) return files.first['id'] as String;
     final c = await http.post(
@@ -182,7 +183,7 @@ class DriveBackupService {
       headers: _authHeaders(token),
       body: jsonEncode({'name': folderName, 'mimeType': 'application/vnd.google-apps.folder'}),
     );
-    if (c.statusCode != 200) throw Exception('Drive ফোল্ডার বানাতে ব্যর্থ (${c.statusCode})');
+    if (c.statusCode != 200) throw Exception(Lang.t('drive_folder_create_failed').replaceAll('{code}', '${c.statusCode}'));
     return jsonDecode(c.body)['id'] as String;
   }
 
@@ -191,8 +192,8 @@ class DriveBackupService {
     final token = await _token();
     if (token == null) {
       await markQueued();
-      await _saveStatus('কিউয়ে আছে — গুগল লগইন মেয়াদ শেষ, অ্যাপ খুলে আবার কানেক্ট করুন');
-      return 'কিউয়ে রাখা হয়েছে — ইন্টারনেট/গুগল লগইন পেলে আপলোড হবে';
+      await _saveStatus(Lang.t('backup_queued_login'));
+      return Lang.t('backup_queued_msg');
     }
     final folderId = await _ensureFolder(token);
     final stamp = DateTime.now();
@@ -201,7 +202,7 @@ class DriveBackupService {
     final metadata = jsonEncode({
       'name': fileName,
       'parents': [folderId],
-      'description': 'হিসাব ঘর ব্যাকআপ — ${backupJson['backup_scope_bn']} — ${backupJson['owner_name']} (${backupJson['owner_phone']})',
+      'description': Lang.t('drive_backup_desc').replaceAll('{scope}', '${backupJson['backup_scope_bn']}').replaceAll('{name}', '${backupJson['owner_name']}').replaceAll('{phone}', '${backupJson['owner_phone']}'),
     });
     final req = http.MultipartRequest(
       'POST',
@@ -217,24 +218,24 @@ class DriveBackupService {
     final resp = await http.Response.fromStream(streamed);
     if (resp.statusCode != 200) {
       await markQueued();
-      throw Exception('Drive আপলোড ব্যর্থ (${resp.statusCode}) — কিউয়ে রাখা হয়েছে');
+      throw Exception(Lang.t('drive_upload_failed').replaceAll('{code}', '${resp.statusCode}'));
     }
     await clearQueued();
-    await _saveStatus('সফল — নিজের Google Drive-এ ($fileName)');
-    return 'ব্যাকআপ সফল — আপনার নিজের Google Drive-এর Hisab Ghor ফোল্ডারে গেছে';
+    await _saveStatus(Lang.t('backup_success_status').replaceAll('{file}', fileName));
+    return Lang.t('backup_success_msg');
   }
 
   /// নিজের Drive-এর ব্যাকআপ ফাইলের তালিকা।
   Future<List<Map<String, dynamic>>> listBackups() async {
     final token = await _token();
-    if (token == null) throw Exception('গুগল লগইন মেয়াদ শেষ — আবার কানেক্ট করুন');
+    if (token == null) throw Exception(Lang.t('drive_login_expired'));
     final folderId = await _ensureFolder(token);
     final q = Uri.encodeQueryComponent("'$folderId' in parents and trashed = false");
     final r = await http.get(
       Uri.parse('https://www.googleapis.com/drive/v3/files?q=$q&orderBy=createdTime desc&fields=files(id,name,createdTime,size)'),
       headers: _authHeaders(token),
     );
-    if (r.statusCode != 200) throw Exception('ব্যাকআপ তালিকা আনতে ব্যর্থ (${r.statusCode})');
+    if (r.statusCode != 200) throw Exception(Lang.t('drive_list_failed').replaceAll('{code}', '${r.statusCode}'));
     return (jsonDecode(r.body)['files'] as List).cast<Map<String, dynamic>>();
   }
 
@@ -242,12 +243,12 @@ class DriveBackupService {
   /// রিস্টোরের সময় কলার অবশ্যই নিজের অধিকারের বাইরের ডাটা ফিল্টার করবে।
   Future<Map<String, dynamic>> downloadBackup(String fileId) async {
     final token = await _token();
-    if (token == null) throw Exception('গুগল লগইন মেয়াদ শেষ — আবার কানেক্ট করুন');
+    if (token == null) throw Exception(Lang.t('drive_login_expired'));
     final r = await http.get(
       Uri.parse('https://www.googleapis.com/drive/v3/files/$fileId?alt=media'),
       headers: {'Authorization': 'Bearer $token'},
     );
-    if (r.statusCode != 200) throw Exception('ব্যাকআপ ডাউনলোড ব্যর্থ (${r.statusCode})');
+    if (r.statusCode != 200) throw Exception(Lang.t('drive_download_failed').replaceAll('{code}', '${r.statusCode}'));
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
 }

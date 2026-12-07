@@ -1,0 +1,866 @@
+import 'package:flutter/foundation.dart';
+
+/// অ্যাপের ভাষা — বাংলা / English।
+/// Settings থেকে বদলানো যায়, SharedPreferences-এ 'app_language'
+/// হিসেবে সেভ থাকে (ডিফল্ট 'bn')। বদলালে ValueNotifier-এর
+/// মাধ্যমে MaterialApp-সহ পুরো অ্যাপ সাথে সাথে রি-বিল্ড হয়।
+class Lang {
+  static final ValueNotifier<String> code = ValueNotifier('bn');
+
+  static bool get isEn => code.value == 'en';
+
+  /// টেমপ্লেটে {name}, {shop}, {amount} ধরনের placeholder থাকে —
+  /// কল সাইটে .replaceAll('{name}', ...) করে বসাতে হয়।
+  static String t(String key) =>
+      _s[key]?[code.value] ?? _s[key]?['bn'] ?? key;
+
+  static const Map<String, Map<String, String>> _s = {
+    // ----- অ্যাপের নাম ও সাধারণ -----
+    'app_name': {
+      'bn': 'হিসাব ঘর',
+      'en': 'Hisab Ghor',
+    },
+    'app_tagline': {
+      'bn': 'দোকানের বাকি খাতা — যার যার হিসাব তার তার',
+      'en': "Your shop's credit ledger — everyone's account is their own",
+    },
+    'login': {
+      'bn': 'লগইন করুন',
+      'en': 'Log in',
+    },
+    'logout': {
+      'bn': 'লগআউট',
+      'en': 'Log out',
+    },
+    'logout_btn': {
+      'bn': 'লগআউট করুন',
+      'en': 'Log out',
+    },
+    'cancel': {
+      'bn': 'বাতিল',
+      'en': 'Cancel',
+    },
+    'save': {
+      'bn': 'সংরক্ষণ করুন',
+      'en': 'Save',
+    },
+    'create': {
+      'bn': 'তৈরি করুন',
+      'en': 'Create',
+    },
+    'no': {
+      'bn': 'না',
+      'en': 'No',
+    },
+    'yes_delete': {
+      'bn': 'হ্যাঁ, মুছুন',
+      'en': 'Yes, delete',
+    },
+    'baki': {
+      'bn': 'বাকি',
+      'en': 'Due',
+    },
+    'joma': {
+      'bn': 'জমা',
+      'en': 'Paid',
+    },
+    'date': {
+      'bn': 'তারিখ',
+      'en': 'Date',
+    },
+    'amount': {
+      'bn': 'টাকার পরিমাণ',
+      'en': 'Amount',
+    },
+    'name': {
+      'bn': 'নাম',
+      'en': 'Name',
+    },
+    'customer': {
+      'bn': 'কাস্টমার',
+      'en': 'Customer',
+    },
+    'shopkeeper': {
+      'bn': 'দোকানদার',
+      'en': 'Shopkeeper',
+    },
+    'mobile_number': {
+      'bn': 'মোবাইল নম্বর',
+      'en': 'Mobile number',
+    },
+    'pin_4digit': {
+      'bn': '৪ সংখ্যার পিন',
+      'en': '4-digit PIN',
+    },
+    'server': {
+      'bn': 'সার্ভার',
+      'en': 'Server',
+    },
+    // ----- রোল -----
+    'role_owner': {
+      'bn': 'মালিক',
+      'en': 'Owner',
+    },
+    'role_shopkeeper': {
+      'bn': 'দোকানদার',
+      'en': 'Shopkeeper',
+    },
+    'role_customer': {
+      'bn': 'কাস্টমার',
+      'en': 'Customer',
+    },
+    // ----- লগইন -----
+    'enter_mobile_pin': {
+      'bn': 'মোবাইল নম্বর ও ৪ সংখ্যার পিন দিন',
+      'en': 'Enter your mobile number and 4-digit PIN',
+    },
+    'offline_mode': {
+      'bn': 'সার্ভার পাওয়া যায়নি — অফলাইন মোডে ঢুকছেন',
+      'en': 'Server not reachable — entering offline mode',
+    },
+    'login_failed': {
+      'bn': 'মোবাইল নম্বর বা পিন ভুল, অথবা সার্ভার বন্ধ আছে',
+      'en': 'Wrong mobile number or PIN, or the server is down',
+    },
+    'create_account': {
+      'bn': 'নতুন অ্যাকাউন্ট খুলুন',
+      'en': 'Create a new account',
+    },
+    'server_label': {
+      'bn': 'সার্ভার: {url}',
+      'en': 'Server: {url}',
+    },
+    // ----- রেজিস্টার -----
+    'open_account': {
+      'bn': 'অ্যাকাউন্ট খুলুন',
+      'en': 'Create account',
+    },
+    'your_name': {
+      'bn': 'আপনার নাম',
+      'en': 'Your name',
+    },
+    'pin_again': {
+      'bn': 'পিন আবার দিন',
+      'en': 'Enter PIN again',
+    },
+    'shop_name': {
+      'bn': 'দোকানের নাম',
+      'en': 'Shop name',
+    },
+    'no_shops_yet': {
+      'bn': 'এখনো কোনো দোকান নেই — প্রথমে একজন দোকানদার অ্যাকাউন্ট খুলুন।',
+      'en': 'No shop yet — a shopkeeper needs to create an account first.',
+    },
+    'which_shop': {
+      'bn': 'কোন দোকানের কাস্টমার?',
+      'en': 'Which shop are you a customer of?',
+    },
+    'enter_name': {
+      'bn': 'নাম দিন',
+      'en': 'Enter your name',
+    },
+    'enter_valid_mobile': {
+      'bn': 'সঠিক ১১ সংখ্যার মোবাইল নম্বর দিন',
+      'en': 'Enter a valid 11-digit mobile number',
+    },
+    'enter_pin': {
+      'bn': '৪ সংখ্যার পিন দিন',
+      'en': 'Enter a 4-digit PIN',
+    },
+    'pin_mismatch': {
+      'bn': 'দুইবার একই পিন দিন',
+      'en': 'Enter the same PIN twice',
+    },
+    'enter_shop_name': {
+      'bn': 'দোকানের নাম দিন',
+      'en': 'Enter the shop name',
+    },
+    'choose_shop': {
+      'bn': 'দোকান বেছে নিন',
+      'en': 'Choose a shop',
+    },
+    // ----- এন্ট্রি ডায়ালগ -----
+    'new_entry': {
+      'bn': 'নতুন এন্ট্রি — {name}',
+      'en': 'New entry — {name}',
+    },
+    'edit_entry': {
+      'bn': 'এন্ট্রি এডিট করুন',
+      'en': 'Edit entry',
+    },
+    'baki_took': {
+      'bn': 'বাকি নিলো',
+      'en': 'Took on credit',
+    },
+    'joma_gave': {
+      'bn': 'জমা দিলো',
+      'en': 'Paid',
+    },
+    'how_paid': {
+      'bn': 'কীভাবে জমা দিলো?',
+      'en': 'How was it paid?',
+    },
+    'pay_cash': {
+      'bn': 'ক্যাশ',
+      'en': 'Cash',
+    },
+    'pay_bkash': {
+      'bn': 'বিকাশ',
+      'en': 'bKash',
+    },
+    'pay_nagad': {
+      'bn': 'নগদ',
+      'en': 'Nagad',
+    },
+    'note_label': {
+      'bn': 'কী বাবদ / নোট',
+      'en': 'What for / Note',
+    },
+    'enter_amount': {
+      'bn': 'সঠিক টাকার পরিমাণ দিন',
+      'en': 'Enter a valid amount',
+    },
+    'saved_server': {
+      'bn': 'সার্ভারে সংরক্ষিত হয়েছে',
+      'en': 'Saved to the server',
+    },
+    'saved_offline': {
+      'bn': 'অফলাইনে সংরক্ষিত — অনলাইনে এলে সার্ভারে যাবে',
+      'en': 'Saved offline — will sync when online',
+    },
+    // ----- এন্ট্রি মুছা -----
+    'delete_entry_title': {
+      'bn': 'এন্ট্রি মুছবেন?',
+      'en': 'Delete this entry?',
+    },
+    // ----- লেজার -----
+    'add_entry': {
+      'bn': 'বাকি / জমা যোগ করুন',
+      'en': 'Add credit / payment',
+    },
+    'total_baki': {
+      'bn': 'মোট বাকি',
+      'en': 'Total due',
+    },
+    'total_joma': {
+      'bn': 'মোট জমা',
+      'en': 'Total paid',
+    },
+    'balance_due': {
+      'bn': 'বাকি আছে',
+      'en': 'Still due',
+    },
+    'all_months': {
+      'bn': 'সব মাস',
+      'en': 'All months',
+    },
+    'send_pdf': {
+      'bn': 'হিসাব PDF পাঠান',
+      'en': 'Send ledger PDF',
+    },
+    'no_entries': {
+      'bn': 'কোনো এন্ট্রি নেই',
+      'en': 'No entries yet',
+    },
+    'sync_pending': {
+      'bn': 'সিঙ্ক বাকি',
+      'en': 'Sync pending',
+    },
+    // ----- দোকানদার হোম -----
+    'new_customer': {
+      'bn': 'নতুন কাস্টমার',
+      'en': 'New customer',
+    },
+    'pin_label': {
+      'bn': 'পিন (৪ সংখ্যা)',
+      'en': 'PIN (4 digits)',
+    },
+    'customer_created': {
+      'bn': 'কাস্টমার তৈরি হয়েছে',
+      'en': 'Customer created',
+    },
+    'customer_create_failed': {
+      'bn': 'সার্ভারে তৈরি হয়নি: {error} — অফলাইনে কাস্টমার যোগ করা যায় না, সার্ভার চালু করুন',
+      'en':
+          "Could not create on the server: {error} — customers can't be added offline; start the server",
+    },
+    'remind_title': {
+      'bn': 'বাকির রিমাইন্ডার',
+      'en': 'Due reminder',
+    },
+    'remind_msg': {
+      'bn':
+          'আসসালামু আলাইকুম {name}, আপনার {shop} দোকানে {amount} বাকি আছে। অনুগ্রহ করে জমা দিন। — {shop}',
+      'en':
+          'Assalamu Alaikum {name}, you have {amount} due at {shop}. Please pay it. — {shop}',
+    },
+    'send_sms': {
+      'bn': 'SMS পাঠান',
+      'en': 'Send SMS',
+    },
+    'whatsapp': {
+      'bn': 'WhatsApp',
+      'en': 'WhatsApp',
+    },
+    'msg_app_failed': {
+      'bn': 'মেসেজ অ্যাপ খোলা যায়নি',
+      'en': 'Could not open the messaging app',
+    },
+    'search_hint': {
+      'bn': 'কাস্টমারের নাম বা নম্বর খুঁজুন',
+      'en': 'Search by customer name or number',
+    },
+    'sort_due': {
+      'bn': 'বাকি বেশি',
+      'en': 'Most due first',
+    },
+    'sort_name': {
+      'bn': 'নাম অনুযায়ী',
+      'en': 'By name',
+    },
+    'no_customers': {
+      'bn': 'কোনো কাস্টমার নেই',
+      'en': 'No customers yet',
+    },
+    'old_due_days': {
+      'bn': '{days} দিনের বকেয়া',
+      'en': '{days} days overdue',
+    },
+    'due_amount': {
+      'bn': 'বাকি {amount}',
+      'en': 'Due {amount}',
+    },
+    'remind_tooltip': {
+      'bn': 'বাকির রিমাইন্ডার পাঠান',
+      'en': 'Send due reminder',
+    },
+    // ----- সেটিংস -----
+    'settings_backup': {
+      'bn': 'সেটিংস ও ব্যাকআপ',
+      'en': 'Settings & backup',
+    },
+    'language_section': {
+      'bn': 'ভাষা',
+      'en': 'Language',
+    },
+    'server_url': {
+      'bn': 'সার্ভার URL',
+      'en': 'Server URL',
+    },
+    'save_server_url': {
+      'bn': 'সার্ভার URL সংরক্ষণ করুন',
+      'en': 'Save server URL',
+    },
+    'server_note': {
+      'bn':
+          'সার্ভারই আসল ডাটা রাখে। ফোনের ডাটা শুধু অফলাইন ক্যাশ। সার্ভার এখনো না বসালে ডিফল্ট URL কাজ করবে না — তখন অ্যাপ অফলাইন মোডে চলবে। সার্ভার বসানোর ধাপ server/README.md-তে আছে।',
+      'en':
+          "The server holds the real data. The phone only keeps an offline cache. If the server isn't set up yet, the default URL won't work — the app will run offline. Setup steps are in server/README.md.",
+    },
+    'appearance': {
+      'bn': 'দেখতে কেমন',
+      'en': 'Appearance',
+    },
+    'dark_mode': {
+      'bn': 'ডার্ক মোড',
+      'en': 'Dark mode',
+    },
+    'dark_mode_sub': {
+      'bn': 'রাতে চোখে আরাম — গাঢ় পর্দা',
+      'en': 'Easier on the eyes at night — dark screen',
+    },
+    'notifications': {
+      'bn': 'নোটিফিকেশন',
+      'en': 'Notifications',
+    },
+    'notify_new_entries': {
+      'bn': 'নতুন এন্ট্রির জানান',
+      'en': 'New entry alerts',
+    },
+    'notify_new_entries_sub': {
+      'bn': 'কাস্টমার নতুন বাকি/জমা দিলে ফোনে জানান আসবে (প্রতি ১৫ মিনিটে যাচাই হয়)',
+      'en':
+          "You'll be notified when a customer adds a new credit or payment (checked every 15 minutes)",
+    },
+    'backup_ownership_title': {
+      'bn': 'ব্যাকআপের মালিকানা — ভালো করে পড়ুন',
+      'en': 'Who owns the backup — read carefully',
+    },
+    'scope_owner': {
+      'bn': 'আপনি মালিক — আপনার ব্যাকআপে সব ডাটা থাকবে।',
+      'en': 'You are the owner — your backup holds all data.',
+    },
+    'scope_shopkeeper': {
+      'bn': 'আপনি দোকানদার — আপনার ব্যাকআপে শুধু আপনার দোকানের কাস্টমার ও তাদের হিসাব থাকবে।',
+      'en':
+          "You are a shopkeeper — your backup holds only your shop's customers and their ledgers.",
+    },
+    'scope_customer': {
+      'bn': 'আপনি কাস্টমার — আপনার ব্যাকআপে শুধু আপনার নিজের হিসাব থাকবে।',
+      'en': 'You are a customer — your backup holds only your own ledger.',
+    },
+    'backup_ownership_body': {
+      'bn':
+          '• প্রত্যেকের ব্যাকআপ যায় শুধু তার নিজের Google Drive-এ — অন্য কারো Drive-এ নয়, মালিকের Drive-এও নয়।\n• {scope}\n• মালিক সবার ডাটা দেখেন সার্ভারের প্যানেল থেকে — অন্যের Google Drive খুলে নয়। তিনি কখনো আপনার Drive ফাইল দেখতে পান না।\n• রিস্টোরের সময়ও একই নিয়ম: আপনি শুধু নিজের দেখার অধিকারের ডাটাই ফেরত পাবেন।\n• প্রতিদিন রাত ১২টায় (০০:০০, Asia/Dhaka) অটো-ব্যাকআপ আপনার নিজের কানেক্ট করা Drive-এ যায়।',
+      'en':
+          "• Everyone's backup goes only to their own Google Drive — never to someone else's Drive, not even the owner's.\n• {scope}\n• The owner sees everyone's data from the server panel — never by opening anyone's Google Drive. He can never see your Drive files.\n• The same rule applies to restore: you only get back the data you have the right to see.\n• Every day at midnight (00:00, Asia/Dhaka) auto-backup goes to your own connected Drive.",
+    },
+    'drive_backup': {
+      'bn': 'Google Drive ব্যাকআপ',
+      'en': 'Google Drive backup',
+    },
+    'drive_not_connected': {
+      'bn': 'গুগল অ্যাকাউন্ট কানেক্ট করা নেই',
+      'en': 'No Google account connected',
+    },
+    'drive_connected': {
+      'bn': 'কানেক্টেড: {email}',
+      'en': 'Connected: {email}',
+    },
+    'last_backup_none': {
+      'bn': 'শেষ ব্যাকআপ: এখনো হয়নি',
+      'en': 'Last backup: not yet',
+    },
+    'last_backup': {
+      'bn': 'শেষ ব্যাকআপ: {info}',
+      'en': 'Last backup: {info}',
+    },
+    'backup_queued': {
+      'bn': 'একটি ব্যাকআপ কিউয়ে আছে',
+      'en': 'A backup is queued',
+    },
+    'client_id_label': {
+      'bn': 'Google OAuth Client ID (সার্ভারে না থাকলে এখানে দিন)',
+      'en': 'Google OAuth Client ID (enter here if not on the server)',
+    },
+    'save_client_id': {
+      'bn': 'Client ID সংরক্ষণ করুন',
+      'en': 'Save Client ID',
+    },
+    'connect_gmail': {
+      'bn': 'জিমেইল বেছে কানেক্ট করুন',
+      'en': 'Choose Gmail to connect',
+    },
+    'change_gmail': {
+      'bn': 'অন্য জিমেইলে বদলান',
+      'en': 'Switch Gmail',
+    },
+    'disconnect': {
+      'bn': 'বিচ্ছিন্ন করুন',
+      'en': 'Disconnect',
+    },
+    'backup_now': {
+      'bn': 'এখনই ব্যাকআপ করুন',
+      'en': 'Back up now',
+    },
+    'restore_drive': {
+      'bn': 'Drive থেকে রিস্টোর',
+      'en': 'Restore from Drive',
+    },
+    'drive_setup_title': {
+      'bn': 'Google সেটআপের ধাপ (OAuth Client ID না থাকলে)',
+      'en': "Google setup steps (if you don't have an OAuth Client ID)",
+    },
+    'drive_setup_body': {
+      'bn':
+          '১. Google Cloud Console (console.cloud.google.com) খুলে নতুন প্রজেক্ট বানান।\n২. APIs & Services → OAuth consent screen: External, অ্যাপের নাম "হিসাব ঘর" দিন।\n৩. Credentials → Create Credentials → OAuth client ID → Android।\n৪. Package name: com.swaptech.hisabghor, SHA-1: রিলিজ কীস্টোরের SHA-1 দিন।\n৫. Google Drive API চালু করুন।\n৬. google-services.json ডাউনলোড করে app/android/app/ ফোল্ডারে রাখুন, আবার APK বানান।\nএই সেটআপ না হওয়া পর্যন্ত Drive ব্যাকআপ কাজ করবে না, তবে সার্ভার সিঙ্ক ও লোকাল হিসাব ঠিকই চলবে।',
+      'en':
+          '1. Open Google Cloud Console (console.cloud.google.com) and create a new project.\n2. APIs & Services → OAuth consent screen: External, set the app name to "Hisab Ghor".\n3. Credentials → Create Credentials → OAuth client ID → Android.\n4. Package name: com.swaptech.hisabghor, SHA-1: enter the release keystore SHA-1.\n5. Enable the Google Drive API.\n6. Download google-services.json, put it in the app/android/app/ folder, and build the APK again.\nDrive backup will not work until this setup is done, but server sync and the local ledger will work fine.',
+    },
+    'daily_backup': {
+      'bn': 'দৈনিক অটো-ব্যাকআপ',
+      'en': 'Daily auto-backup',
+    },
+    'auto_backup_daily': {
+      'bn': 'প্রতিদিন অটো-ব্যাকআপ',
+      'en': 'Auto-backup every day',
+    },
+    'auto_backup_sub': {
+      'bn': 'সময়: {time} (Asia/Dhaka) — শুধু ইন্টারনেট থাকলে',
+      'en': 'Time: {time} (Asia/Dhaka) — only with internet',
+    },
+    'change_backup_time': {
+      'bn': 'ব্যাকআপের সময় বদলান',
+      'en': 'Change backup time',
+    },
+    'current_time': {
+      'bn': 'বর্তমান: {time}',
+      'en': 'Current: {time}',
+    },
+    'json_export_import': {
+      'bn': 'JSON এক্সপোর্ট / ইমপোর্ট',
+      'en': 'JSON export / import',
+    },
+    'export_json': {
+      'bn': 'JSON ফাইলে এক্সপোর্ট',
+      'en': 'Export to JSON file',
+    },
+    'import_json': {
+      'bn': 'JSON থেকে ইমপোর্ট',
+      'en': 'Import from JSON',
+    },
+    'settings_footer_note': {
+      'bn':
+          'নোট: ভবিষ্যতে ক্লাউড সিঙ্ক সার্ভারেই থাকবে (VPS/Supabase)। Google Drive শুধু প্রত্যেকের নিজের ব্যক্তিগত ব্যাকআপের জায়গা।',
+      'en':
+          'Note: cloud sync will stay on the server in the future (VPS/Supabase). Google Drive is only each person\'s own private backup space.',
+    },
+    'client_id_saved': {
+      'bn': 'Client ID সংরক্ষিত হয়েছে — এখন জিমেইল বেছে কানেক্ট করুন',
+      'en': 'Client ID saved — now choose Gmail to connect',
+    },
+    'server_url_saved': {
+      'bn': 'সার্ভার URL সংরক্ষিত হয়েছে',
+      'en': 'Server URL saved',
+    },
+    'drive_connected_msg': {
+      'bn': 'কানেক্ট হয়েছে: {email} — ব্যাকআপ শুধু এই অ্যাকাউন্টের Drive-এ যাবে',
+      'en': "Connected: {email} — backups will go only to this account's Drive",
+    },
+    'drive_connect_failed': {
+      'bn':
+          'গুগল কানেক্ট হয়নি: {error}\n\nমালিক প্যানেলে (ওয়েবসাইটে) Google OAuth Client ID দেওয়া আছে কি না দেখুন। না থাকলে উপরে Client ID দিন (একবার), তারপর আবার কানেক্ট করুন — তখন ফোনের জিমেইল তালিকা সরাসরি আসবে। সার্ভার সিঙ্ক ও লোকাল হিসাব এতে বন্ধ হবে না।',
+      'en':
+          'Google connect failed: {error}\n\nCheck whether the Google OAuth Client ID is set in the owner panel (website). If not, enter the Client ID above (once), then connect again — your phone\'s Gmail list will appear directly. Server sync and the local ledger will keep working.',
+    },
+    'no_backups_found': {
+      'bn': 'আপনার Drive-এ কোনো ব্যাকআপ পাওয়া যায়নি',
+      'en': 'No backup found in your Drive',
+    },
+    'which_backup_restore': {
+      'bn': 'কোন ব্যাকআপ রিস্টোর করবেন?',
+      'en': 'Which backup do you want to restore?',
+    },
+    'restore_done': {
+      'bn': 'রিস্টোর সম্পন্ন — শুধু আপনার দেখার অধিকারের ডাটা ফেরানো হয়েছে',
+      'en': 'Restore complete — only the data you have the right to see was brought back',
+    },
+    'restore_failed': {
+      'bn': 'রিস্টোর হয়নি: {error}',
+      'en': 'Restore failed: {error}',
+    },
+    'backup_failed': {
+      'bn': 'ব্যাকআপ হয়নি: {error}',
+      'en': 'Backup failed: {error}',
+    },
+    'file_saved': {
+      'bn': 'ফাইল সংরক্ষিত: {path}',
+      'en': 'File saved: {path}',
+    },
+    'json_restore_done': {
+      'bn': 'JSON থেকে রিস্টোর সম্পন্ন',
+      'en': 'Restored from JSON',
+    },
+    // ----- মাসিক রিপোর্ট -----
+    'monthly_report': {
+      'bn': 'মাসিক রিপোর্ট',
+      'en': 'Monthly report',
+    },
+    'send_report_pdf': {
+      'bn': 'রিপোর্ট PDF পাঠান',
+      'en': 'Send report PDF',
+    },
+    'net': {
+      'bn': 'নিট',
+      'en': 'Net',
+    },
+    'total_transactions': {
+      'bn': 'মোট লেনদেন: {count}টি',
+      'en': 'Total transactions: {count}',
+    },
+    'no_transactions_month': {
+      'bn': 'এই মাসে কোনো লেনদেন নেই',
+      'en': 'No transactions this month',
+    },
+    'transactions_count': {
+      'bn': '{count}টি লেনদেন',
+      'en': '{count} transactions',
+    },
+    'baki_amount': {
+      'bn': 'বাকি {amount}',
+      'en': 'Due {amount}',
+    },
+    'joma_amount': {
+      'bn': 'জমা {amount}',
+      'en': 'Paid {amount}',
+    },
+    // ----- খরচের খাতা -----
+    'expense_book': {
+      'bn': 'খরচের খাতা',
+      'en': 'Expense book',
+    },
+    'add_expense': {
+      'bn': 'খরচ যোগ করুন',
+      'en': 'Add expense',
+    },
+    'new_expense': {
+      'bn': 'নতুন খরচ',
+      'en': 'New expense',
+    },
+    'expense_type': {
+      'bn': 'খরচের ধরন',
+      'en': 'Expense type',
+    },
+    'note_short': {
+      'bn': 'নোট',
+      'en': 'Note',
+    },
+    'expense_saved': {
+      'bn': 'খরচ সংরক্ষিত হয়েছে',
+      'en': 'Expense saved',
+    },
+    'expense_save_failed': {
+      'bn': 'সার্ভারে সংরক্ষণ হয়নি: {error}',
+      'en': 'Could not save to the server: {error}',
+    },
+    'delete_expense_title': {
+      'bn': 'খরচ মুছবেন?',
+      'en': 'Delete this expense?',
+    },
+    'month_total_expense': {
+      'bn': 'এই মাসের মোট খরচ',
+      'en': "This month's total expense",
+    },
+    'no_expenses_month': {
+      'bn': 'এই মাসে কোনো খরচ নেই',
+      'en': 'No expenses this month',
+    },
+    'cat_rent': {
+      'bn': 'ভাড়া',
+      'en': 'Rent',
+    },
+    'cat_electricity': {
+      'bn': 'বিদ্যুৎ',
+      'en': 'Electricity',
+    },
+    'cat_goods': {
+      'bn': 'মালামাল',
+      'en': 'Goods',
+    },
+    'cat_transport': {
+      'bn': 'যাতায়াত',
+      'en': 'Transport',
+    },
+    'cat_other': {
+      'bn': 'অন্যান্য',
+      'en': 'Other',
+    },
+    // ----- ফোর্স আপডেট -----
+    'unknown_install_perm': {
+      'bn':
+          'ফোনের সেটিংসে গিয়ে এই অ্যাপের জন্য "অজানা অ্যাপ ইনস্টল" চালু করুন, তারপর আবার চাপুন।',
+      'en':
+          'Go to your phone\'s settings and turn on "Install unknown apps" for this app, then try again.',
+    },
+    'download_failed': {
+      'bn': 'ডাউনলোড হয়নি — নেট দেখে আবার চাপুন।',
+      'en': 'Download failed — check your internet and try again.',
+    },
+    'update_available': {
+      'bn': 'নতুন সংস্করণ এসেছে',
+      'en': 'A new version is available',
+    },
+    'update_body': {
+      'bn':
+          'হিসাব ঘর {version} এসেছে। নতুন ফিচার পেতে এখনই আপডেট করুন — আপডেট না করলে অ্যাপ চলবে না।',
+      'en':
+          'Hisab Ghor {version} is here. Update now to get the new features — the app won\'t run until you update.',
+    },
+    'downloading': {
+      'bn': 'ডাউনলোড হচ্ছে… {progress}%',
+      'en': 'Downloading… {progress}%',
+    },
+    'update_now': {
+      'bn': 'এখনই আপডেট করুন',
+      'en': 'Update now',
+    },
+    // ----- PDF -----
+    'pdf_ledger_title': {
+      'bn': 'হিসাব ঘর — কাস্টমারের হিসাব',
+      'en': 'Hisab Ghor — Customer Ledger',
+    },
+    'pdf_name_mobile': {
+      'bn': 'নাম: {name}   •   মোবাইল: {phone}',
+      'en': 'Name: {name}   •   Mobile: {phone}',
+    },
+    'pdf_date': {
+      'bn': 'তারিখ: {date}',
+      'en': 'Date: {date}',
+    },
+    'description': {
+      'bn': 'বিবরণ',
+      'en': 'Description',
+    },
+    'pdf_monthly_title': {
+      'bn': 'মাসিক রিপোর্ট — {month}',
+      'en': 'Monthly Report — {month}',
+    },
+    'pdf_ledger_appbar': {
+      'bn': 'হিসাবের PDF',
+      'en': 'Ledger PDF',
+    },
+    'pdf_monthly_appbar': {
+      'bn': 'মাসিক রিপোর্টের PDF',
+      'en': 'Monthly Report PDF',
+    },
+    'share_pdf': {
+      'bn': 'PDF শেয়ার করুন',
+      'en': 'Share PDF',
+    },
+    'share_ledger_text': {
+      'bn': '{name}-এর হিসাব — {shop}',
+      'en': "{name}'s ledger — {shop}",
+    },
+    'share_ledger_subject': {
+      'bn': 'হিসাব ঘর — {name}',
+      'en': 'Hisab Ghor — {name}',
+    },
+    'share_monthly_text': {
+      'bn': 'মাসিক রিপোর্ট — {shop}',
+      'en': 'Monthly report — {shop}',
+    },
+    'share_monthly_subject': {
+      'bn': 'হিসাব ঘর — মাসিক রিপোর্ট',
+      'en': 'Hisab Ghor — Monthly report',
+    },
+    'pdf_failed': {
+      'bn': 'PDF বানানো যায়নি: {error}',
+      'en': 'Could not create the PDF: {error}',
+    },
+    // ----- নোটিফিকেশন -----
+    'notify_title': {
+      'bn': 'হিসাব ঘর — নতুন এন্ট্রি',
+      'en': 'Hisab Ghor — New entry',
+    },
+    'notify_baki': {
+      'bn': '{amount} বাকি',
+      'en': '{amount} due',
+    },
+    'notify_joma': {
+      'bn': '{amount} জমা',
+      'en': '{amount} paid',
+    },
+    'notify_channel': {
+      'bn': 'নতুন এন্ট্রি',
+      'en': 'New entry',
+    },
+    'notify_channel_desc': {
+      'bn': 'কাস্টমার নতুন বাকি/জমা দিলে জানান',
+      'en': 'Notify when a customer adds a new credit or payment',
+    },
+    // ----- Drive ব্যাকআপ (এরর/মেসেজ) -----
+    'client_id_changed': {
+      'bn': 'Client ID বদলেছে — অ্যাপ বন্ধ করে আবার খুলে কানেক্ট করুন',
+      'en': 'The Client ID changed — close and reopen the app, then connect',
+    },
+    'drive_not_supported': {
+      'bn': 'এই কম্পিউটারে Google Drive কানেক্ট সমর্থিত নয় — JSON এক্সপোর্ট ব্যবহার করুন',
+      'en': 'Google Drive connect is not supported on this computer — use JSON export',
+    },
+    'drive_token_failed': {
+      'bn': 'গুগল থেকে অ্যাক্সেস টোকেন পাওয়া যায়নি — OAuth Client ID সেটআপ করুন (Settings দেখুন)',
+      'en': 'Could not get an access token from Google — set up the OAuth Client ID (see Settings)',
+    },
+    'drive_folder_find_failed': {
+      'bn': 'Drive ফোল্ডার খুঁজতে ব্যর্থ ({code})',
+      'en': 'Failed to find the Drive folder ({code})',
+    },
+    'drive_folder_create_failed': {
+      'bn': 'Drive ফোল্ডার বানাতে ব্যর্থ ({code})',
+      'en': 'Failed to create the Drive folder ({code})',
+    },
+    'backup_queued_login': {
+      'bn': 'কিউয়ে আছে — গুগল লগইন মেয়াদ শেষ, অ্যাপ খুলে আবার কানেক্ট করুন',
+      'en': 'Queued — Google login expired; open the app and connect again',
+    },
+    'backup_queued_msg': {
+      'bn': 'কিউয়ে রাখা হয়েছে — ইন্টারনেট/গুগল লগইন পেলে আপলোড হবে',
+      'en': 'Queued — will upload when internet/Google login is available',
+    },
+    'drive_upload_failed': {
+      'bn': 'Drive আপলোড ব্যর্থ ({code}) — কিউয়ে রাখা হয়েছে',
+      'en': 'Drive upload failed ({code}) — queued',
+    },
+    'backup_success_status': {
+      'bn': 'সফল — নিজের Google Drive-এ ({file})',
+      'en': 'Success — in your own Google Drive ({file})',
+    },
+    'backup_success_msg': {
+      'bn': 'ব্যাকআপ সফল — আপনার নিজের Google Drive-এর Hisab Ghor ফোল্ডারে গেছে',
+      'en': 'Backup successful — saved to the Hisab Ghor folder in your own Google Drive',
+    },
+    'drive_login_expired': {
+      'bn': 'গুগল লগইন মেয়াদ শেষ — আবার কানেক্ট করুন',
+      'en': 'Google login expired — connect again',
+    },
+    'drive_list_failed': {
+      'bn': 'ব্যাকআপ তালিকা আনতে ব্যর্থ ({code})',
+      'en': 'Failed to fetch the backup list ({code})',
+    },
+    'drive_download_failed': {
+      'bn': 'ব্যাকআপ ডাউনলোড ব্যর্থ ({code})',
+      'en': 'Failed to download the backup ({code})',
+    },
+    'drive_backup_desc': {
+      'bn': 'হিসাব ঘর ব্যাকআপ — {scope} — {name} ({phone})',
+      'en': 'Hisab Ghor backup — {scope} — {name} ({phone})',
+    },
+    'scope_own': {
+      'bn': 'শুধু আমার নিজের হিসাব',
+      'en': 'Only my own ledger',
+    },
+    'scope_shop': {
+      'bn': 'আমার দোকানের সব কাস্টমারের হিসাব',
+      'en': "My shop's customers and their ledgers",
+    },
+    'scope_all': {
+      'bn': 'সব দোকান ও সব কাস্টমারের হিসাব',
+      'en': "All shops and all customers' ledgers",
+    },
+    // ----- অটো-ব্যাকআপ (ব্যাকগ্রাউন্ড) -----
+    'auto_backup_note': {
+      'bn': 'অ্যাপ খুললে এই কিউয়ের ব্যাকআপ আপনার নিজের Google Drive-এ আপলোড হবে।',
+      'en': 'When you open the app, this queued backup will upload to your own Google Drive.',
+    },
+    'auto_backup_queued': {
+      'bn': 'কিউয়ে আছে — অ্যাপ খুললে আপনার নিজের Google Drive-এ আপলোড হবে',
+      'en': 'Queued — will upload to your own Google Drive when you open the app',
+    },
+    // ----- সিঙ্ক / সার্ভার -----
+    'server_error': {
+      'bn': 'সার্ভার ত্রুটি ({code})',
+      'en': 'Server error ({code})',
+    },
+    'server_error_plain': {
+      'bn': 'সার্ভার ত্রুটি',
+      'en': 'Server error',
+    },
+    'sync_done': {
+      'bn': 'সিঙ্ক সম্পন্ন',
+      'en': 'Sync complete',
+    },
+    'sync_offline': {
+      'bn': 'অফলাইন — লোকাল ক্যাশ দেখানো হচ্ছে',
+      'en': 'Offline — showing local cache',
+    },
+    // ----- মালিক নোটিশ -----
+    'owner_panel_title': {
+      'bn': 'প্যানেল অ্যাপে নেই',
+      'en': 'Panel is not in the app',
+    },
+    'owner_panel_body': {
+      'bn':
+          '{name} — আপনি মালিক। সবার ডাটা দেখতে, এডিট/ডিলিট করতে ও পিন রিসেট করতে ওয়েবসাইটের প্যানেল ব্যবহার করুন।',
+      'en':
+          '{name} — you are the owner. Use the website panel to view, edit or delete everyone\'s data and reset PINs.',
+    },
+    'owner_panel_note': {
+      'bn': 'অ্যাপটি শুধু কাস্টমার ও দোকানদারের জন্য।',
+      'en': 'This app is only for customers and shopkeepers.',
+    },
+    'tooltip_sync': {
+      'bn': 'সার্ভার থেকে সিঙ্ক',
+      'en': 'Sync from server',
+    },
+  };
+}

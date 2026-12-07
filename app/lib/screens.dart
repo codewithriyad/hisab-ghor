@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
+import 'lang.dart';
 import 'local_db.dart';
 import 'models.dart';
 import 'pdf_share.dart';
@@ -28,7 +29,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final phone = _phone.text.trim();
     final pin = _pin.text.trim();
     if (phone.length < 11 || pin.length != 4) {
-      snack(context, 'মোবাইল নম্বর ও ৪ সংখ্যার পিন দিন');
+      snack(context, Lang.t('enter_mobile_pin'));
       return;
     }
     setState(() => _busy = true);
@@ -40,10 +41,10 @@ class _LoginScreenState extends State<LoginScreen> {
       // সার্ভার না পেলে লোকাল ক্যাশে লগইন (অফলাইন মোড)
       final user = await LocalDb.localLogin(phone, pin);
       if (user != null) {
-        snack(context, 'সার্ভার পাওয়া যায়নি — অফলাইন মোডে ঢুকছেন');
+        snack(context, Lang.t('offline_mode'));
         widget.onLoggedIn(user);
       } else {
-        snack(context, 'মোবাইল নম্বর বা পিন ভুল, অথবা সার্ভার বন্ধ আছে');
+        snack(context, Lang.t('login_failed'));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -60,15 +61,15 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(height: 40),
             const Icon(Icons.book, size: 64, color: Color(0xFF0E7C5B)),
             const SizedBox(height: 12),
-            const Text('হিসাব ঘর', textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold)),
-            const Text('দোকানের বাকি খাতা — যার যার হিসাব তার তার',
-                textAlign: TextAlign.center, style: TextStyle(color: Colors.grey)),
+            Text(Lang.t('app_name'), textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold)),
+            Text(Lang.t('app_tagline'),
+                textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey)),
             const SizedBox(height: 32),
             TextField(
               controller: _phone,
               keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(labelText: 'মোবাইল নম্বর', border: OutlineInputBorder(), prefixText: ''),
+              decoration: InputDecoration(labelText: Lang.t('mobile_number'), border: const OutlineInputBorder(), prefixText: ''),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -76,7 +77,7 @@ class _LoginScreenState extends State<LoginScreen> {
               keyboardType: TextInputType.number,
               maxLength: 4,
               obscureText: true,
-              decoration: const InputDecoration(labelText: '৪ সংখ্যার পিন', border: OutlineInputBorder(), counterText: ''),
+              decoration: InputDecoration(labelText: Lang.t('pin_4digit'), border: const OutlineInputBorder(), counterText: ''),
             ),
             const SizedBox(height: 16),
             FilledButton(
@@ -85,7 +86,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 padding: const EdgeInsets.all(12),
                 child: _busy
                     ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white))
-                    : const Text('লগইন করুন', style: TextStyle(fontSize: 18)),
+                    : Text(Lang.t('login'), style: const TextStyle(fontSize: 18)),
               ),
             ),
             const SizedBox(height: 8),
@@ -96,10 +97,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   builder: (_) => RegisterScreen(api: widget.api, onLoggedIn: widget.onLoggedIn),
                 ),
               ),
-              child: const Text('নতুন অ্যাকাউন্ট খুলুন', style: TextStyle(fontSize: 16)),
+              child: Text(Lang.t('create_account'), style: const TextStyle(fontSize: 16)),
             ),
             const SizedBox(height: 8),
-            Text('সার্ভার: ${widget.api.baseUrl}',
+            Text(Lang.t('server_label').replaceAll('{url}', widget.api.baseUrl),
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 12, color: Colors.grey)),
           ]),
@@ -152,12 +153,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final name = _name.text.trim();
     final phone = _phone.text.trim();
     final pin = _pin.text.trim();
-    if (name.isEmpty) { snack(context, 'নাম দিন'); return; }
-    if (!RegExp(r'^01[3-9]\d{8}$').hasMatch(phone)) { snack(context, 'সঠিক ১১ সংখ্যার মোবাইল নম্বর দিন'); return; }
-    if (!RegExp(r'^\d{4}$').hasMatch(pin)) { snack(context, '৪ সংখ্যার পিন দিন'); return; }
-    if (pin != _pin2.text.trim()) { snack(context, 'দুইবার একই পিন দিন'); return; }
-    if (_role == 'shopkeeper' && _shopName.text.trim().isEmpty) { snack(context, 'দোকানের নাম দিন'); return; }
-    if (_role == 'customer' && _shopId == null) { snack(context, 'দোকান বেছে নিন'); return; }
+    if (name.isEmpty) { snack(context, Lang.t('enter_name')); return; }
+    if (!RegExp(r'^01[3-9]\d{8}$').hasMatch(phone)) { snack(context, Lang.t('enter_valid_mobile')); return; }
+    if (!RegExp(r'^\d{4}$').hasMatch(pin)) { snack(context, Lang.t('enter_pin')); return; }
+    if (pin != _pin2.text.trim()) { snack(context, Lang.t('pin_mismatch')); return; }
+    if (_role == 'shopkeeper' && _shopName.text.trim().isEmpty) { snack(context, Lang.t('enter_shop_name')); return; }
+    if (_role == 'customer' && _shopId == null) { snack(context, Lang.t('choose_shop')); return; }
     setState(() => _busy = true);
     try {
       final user = await widget.api.register(
@@ -179,15 +180,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('নতুন অ্যাকাউন্ট খুলুন')),
+      appBar: AppBar(title: Text(Lang.t('create_account'))),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'customer', label: Text('কাস্টমার')),
-                ButtonSegment(value: 'shopkeeper', label: Text('দোকানদার')),
+              segments: [
+                ButtonSegment(value: 'customer', label: Text(Lang.t('customer'))),
+                ButtonSegment(value: 'shopkeeper', label: Text(Lang.t('shopkeeper'))),
               ],
               selected: {_role},
               onSelectionChanged: (s) => setState(() => _role = s.first),
@@ -195,13 +196,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
             const SizedBox(height: 16),
             TextField(
               controller: _name,
-              decoration: const InputDecoration(labelText: 'আপনার নাম', border: OutlineInputBorder()),
+              decoration: InputDecoration(labelText: Lang.t('your_name'), border: const OutlineInputBorder()),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _phone,
               keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(labelText: 'মোবাইল নম্বর', border: OutlineInputBorder()),
+              decoration: InputDecoration(labelText: Lang.t('mobile_number'), border: const OutlineInputBorder()),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -209,7 +210,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               keyboardType: TextInputType.number,
               maxLength: 4,
               obscureText: true,
-              decoration: const InputDecoration(labelText: '৪ সংখ্যার পিন', border: OutlineInputBorder(), counterText: ''),
+              decoration: InputDecoration(labelText: Lang.t('pin_4digit'), border: const OutlineInputBorder(), counterText: ''),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -217,13 +218,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
               keyboardType: TextInputType.number,
               maxLength: 4,
               obscureText: true,
-              decoration: const InputDecoration(labelText: 'পিন আবার দিন', border: OutlineInputBorder(), counterText: ''),
+              decoration: InputDecoration(labelText: Lang.t('pin_again'), border: const OutlineInputBorder(), counterText: ''),
             ),
             if (_role == 'shopkeeper') ...[
               const SizedBox(height: 12),
               TextField(
                 controller: _shopName,
-                decoration: const InputDecoration(labelText: 'দোকানের নাম', border: OutlineInputBorder()),
+                decoration: InputDecoration(labelText: Lang.t('shop_name'), border: const OutlineInputBorder()),
               ),
             ],
             if (_role == 'customer') ...[
@@ -231,12 +232,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
               if (_shopsLoading)
                 const Center(child: CircularProgressIndicator())
               else if (_shops.isEmpty)
-                const Text('এখনো কোনো দোকান নেই — প্রথমে একজন দোকানদার অ্যাকাউন্ট খুলুন।',
-                    style: TextStyle(color: Colors.grey))
+                Text(Lang.t('no_shops_yet'),
+                    style: const TextStyle(color: Colors.grey))
               else
                 DropdownButtonFormField<String>(
                   value: _shopId,
-                  decoration: const InputDecoration(labelText: 'কোন দোকানের কাস্টমার?', border: OutlineInputBorder()),
+                  decoration: InputDecoration(labelText: Lang.t('which_shop'), border: const OutlineInputBorder()),
                   items: _shops.map((s) => DropdownMenuItem<String>(
                     value: '${s['id']}',
                     child: Text('${s['shop_name'] ?? s['name']} — ${s['name']}'),
@@ -251,7 +252,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 padding: const EdgeInsets.all(12),
                 child: _busy
                     ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white))
-                    : const Text('অ্যাকাউন্ট খুলুন', style: TextStyle(fontSize: 18)),
+                    : Text(Lang.t('open_account'), style: const TextStyle(fontSize: 18)),
               ),
             ),
           ]),
@@ -275,29 +276,29 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
   await showDialog(
     context: context,
     builder: (c) => StatefulBuilder(builder: (c, setS) => AlertDialog(
-          title: Text(existing == null ? 'নতুন এন্ট্রি — ${customer.name}' : 'এন্ট্রি এডিট করুন'),
+          title: Text(existing == null ? Lang.t('new_entry').replaceAll('{name}', customer.name) : Lang.t('edit_entry')),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'baki', label: Text('বাকি নিলো')),
-                  ButtonSegment(value: 'joma', label: Text('জমা দিলো')),
+                segments: [
+                  ButtonSegment(value: 'baki', label: Text(Lang.t('baki_took'))),
+                  ButtonSegment(value: 'joma', label: Text(Lang.t('joma_gave'))),
                 ],
                 selected: {type},
                 onSelectionChanged: (s) => setS(() => type = s.first),
               ),
               const SizedBox(height: 12),
               if (type == 'joma') ...[
-                const Align(
+                Align(
                   alignment: Alignment.centerLeft,
-                  child: Text('কীভাবে জমা দিলো?', style: TextStyle(fontWeight: FontWeight.w600)),
+                  child: Text(Lang.t('how_paid'), style: const TextStyle(fontWeight: FontWeight.w600)),
                 ),
                 const SizedBox(height: 6),
                 SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'cash', label: Text('ক্যাশ')),
-                    ButtonSegment(value: 'bkash', label: Text('বিকাশ')),
-                    ButtonSegment(value: 'nagad', label: Text('নগদ')),
+                  segments: [
+                    ButtonSegment(value: 'cash', label: Text(Lang.t('pay_cash'))),
+                    ButtonSegment(value: 'bkash', label: Text(Lang.t('pay_bkash'))),
+                    ButtonSegment(value: 'nagad', label: Text(Lang.t('pay_nagad'))),
                   ],
                   selected: {method},
                   onSelectionChanged: (s) => setS(() => method = s.first),
@@ -307,12 +308,12 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
               TextField(
                 controller: amountCtrl,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'টাকার পরিমাণ', border: OutlineInputBorder(), prefixText: '৳ '),
+                decoration: InputDecoration(labelText: Lang.t('amount'), border: const OutlineInputBorder(), prefixText: '৳ '),
               ),
               const SizedBox(height: 12),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('তারিখ'),
+                title: Text(Lang.t('date')),
                 subtitle: Text(bnDate(date)),
                 trailing: const Icon(Icons.calendar_today),
                 onTap: () async {
@@ -325,17 +326,17 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
               ),
               TextField(
                 controller: noteCtrl,
-                decoration: const InputDecoration(labelText: 'কী বাবদ / নোট', border: OutlineInputBorder()),
+                decoration: InputDecoration(labelText: Lang.t('note_label'), border: const OutlineInputBorder()),
               ),
             ]),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(c), child: const Text('বাতিল')),
+            TextButton(onPressed: () => Navigator.pop(c), child: Text(Lang.t('cancel'))),
             FilledButton(
               onPressed: () async {
                 final amount = double.tryParse(amountCtrl.text.trim());
                 if (amount == null || amount <= 0) {
-                  snack(c, 'সঠিক টাকার পরিমাণ দিন');
+                  snack(c, Lang.t('enter_amount'));
                   return;
                 }
                 final body = {
@@ -354,7 +355,7 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
                     await api.updateLedger(existing.id, body);
                     await LocalDb.insertLedgerLocal(LedgerEntry.fromJson({...body, 'id': existing.id, 'customer_name': customer.name, 'created_by': existing.createdBy}));
                   }
-                  snack(c, 'সার্ভারে সংরক্ষিত হয়েছে');
+                  snack(c, Lang.t('saved_server'));
                 } catch (_) {
                   // অফলাইন: লোকালে রাখো, কিউয়ে দাও — অনলাইনে এলে সিঙ্ক হবে।
                   final localId = existing?.id ?? 'local-${DateTime.now().millisecondsSinceEpoch}';
@@ -366,12 +367,12 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
                   ));
                   await LocalDb.enqueue(existing == null ? 'ledger.create' : 'ledger.update',
                       {...body, 'local_id': localId, 'id': localId});
-                  snack(c, 'অফলাইনে সংরক্ষিত — অনলাইনে এলে সার্ভারে যাবে');
+                  snack(c, Lang.t('saved_offline'));
                 }
                 saved = true;
                 if (c.mounted) Navigator.pop(c);
               },
-              child: const Text('সংরক্ষণ করুন'),
+              child: Text(Lang.t('save')),
             ),
           ],
         )),
@@ -417,11 +418,11 @@ class _LedgerViewState extends State<LedgerView> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('এন্ট্রি মুছবেন?'),
-        content: Text('${e.isBaki ? 'বাকি' : 'জমা'} ${taka(e.amount)} — ${bnDate(parseIso(e.date))}'),
+        title: Text(Lang.t('delete_entry_title')),
+        content: Text('${e.isBaki ? Lang.t('baki') : Lang.t('joma')} ${taka(e.amount)} — ${bnDate(parseIso(e.date))}'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('না')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('হ্যাঁ, মুছুন')),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Lang.t('no'))),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Lang.t('yes_delete'))),
         ],
       ),
     );
@@ -461,17 +462,17 @@ class _LedgerViewState extends State<LedgerView> {
           if (await showEntryDialog(context, widget.api, widget.me, widget.customer)) _load();
         },
         icon: const Icon(Icons.add),
-        label: const Text('বাকি / জমা যোগ করুন'),
+        label: Text(Lang.t('add_entry')),
       ),
       body: Column(children: [
       Padding(
         padding: const EdgeInsets.all(16),
         child: Row(children: [
-          Expanded(child: _sumCard('মোট বাকি', totals.totalBaki, Colors.red)),
+          Expanded(child: _sumCard(Lang.t('total_baki'), totals.totalBaki, Colors.red)),
           const SizedBox(width: 10),
-          Expanded(child: _sumCard('মোট জমা', totals.totalJoma, Colors.green)),
+          Expanded(child: _sumCard(Lang.t('total_joma'), totals.totalJoma, Colors.green)),
           const SizedBox(width: 10),
-          Expanded(child: _sumCard('বাকি আছে', totals.balance, Colors.orange)),
+          Expanded(child: _sumCard(Lang.t('balance_due'), totals.balance, Colors.orange)),
         ]),
       ),
       if (monthList.length > 1)
@@ -484,7 +485,7 @@ class _LedgerViewState extends State<LedgerView> {
               Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: ChoiceChip(
-                  label: const Text('সব মাস'),
+                  label: Text(Lang.t('all_months')),
                   selected: _monthFilter == 'all',
                   onSelected: (_) => setState(() => _monthFilter = 'all'),
                 ),
@@ -521,14 +522,14 @@ class _LedgerViewState extends State<LedgerView> {
                 );
               },
               icon: const Icon(Icons.picture_as_pdf, size: 20),
-              label: const Text('হিসাব PDF পাঠান'),
+              label: Text(Lang.t('send_pdf')),
             ),
           ),
         ),
       if (_loading) const LinearProgressIndicator(),
       Expanded(
         child: visible.isEmpty
-            ? const Center(child: Text('কোনো এন্ট্রি নেই'))
+            ? Center(child: Text(Lang.t('no_entries')))
             : ListView.builder(
                 itemCount: visible.length,
                 itemBuilder: (c, i) {
@@ -540,7 +541,7 @@ class _LedgerViewState extends State<LedgerView> {
                       child: Icon(e.isBaki ? Icons.shopping_bag : Icons.payments,
                           size: 28, color: e.isBaki ? Colors.red : Colors.green),
                     ),
-                    title: Text('${e.isBaki ? 'বাকি' : 'জমা'}  ${taka(e.amount)}${e.pendingSync ? '  • সিঙ্ক বাকি' : ''}'),
+                    title: Text('${e.isBaki ? Lang.t('baki') : Lang.t('joma')}  ${taka(e.amount)}${e.pendingSync ? '  • ${Lang.t('sync_pending')}' : ''}'),
                     subtitle: Text('${bnDate(parseIso(e.date))}'
                         '${e.paymentMethodBn.isEmpty ? '' : ' • ${e.paymentMethodBn}'}'
                         '${e.note.isEmpty ? '' : ' — ${e.note}'}'),
@@ -640,17 +641,17 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('নতুন কাস্টমার'),
+        title: Text(Lang.t('new_customer')),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'নাম', border: OutlineInputBorder())),
+          TextField(controller: nameCtrl, decoration: InputDecoration(labelText: Lang.t('name'), border: const OutlineInputBorder())),
           const SizedBox(height: 8),
-          TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'মোবাইল নম্বর', border: OutlineInputBorder())),
+          TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: Lang.t('mobile_number'), border: const OutlineInputBorder())),
           const SizedBox(height: 8),
-          TextField(controller: pinCtrl, keyboardType: TextInputType.number, maxLength: 4, decoration: const InputDecoration(labelText: 'পিন (৪ সংখ্যা)', border: OutlineInputBorder())),
+          TextField(controller: pinCtrl, keyboardType: TextInputType.number, maxLength: 4, decoration: InputDecoration(labelText: Lang.t('pin_label'), border: const OutlineInputBorder())),
         ]),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('বাতিল')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('তৈরি করুন')),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Lang.t('cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Lang.t('create'))),
         ],
       ),
     );
@@ -660,9 +661,9 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
         'name': nameCtrl.text.trim(), 'phone': phoneCtrl.text.trim(),
         'pin': pinCtrl.text.trim(), 'role': 'customer', 'shopkeeper_id': widget.me.id,
       });
-      snack(context, 'কাস্টমার তৈরি হয়েছে');
+      snack(context, Lang.t('customer_created'));
     } catch (e) {
-      snack(context, 'সার্ভারে তৈরি হয়নি: $e — অফলাইনে কাস্টমার যোগ করা যায় না, সার্ভার চালু করুন');
+      snack(context, Lang.t('customer_create_failed').replaceAll('{error}', '$e'));
     }
     _load();
   }
@@ -670,17 +671,19 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
   /// বাকির রিমাইন্ডার — SMS বা WhatsApp-এ তৈরি মেসেজ খুলে দেয়।
   Future<void> _remind(BuildContext context, AppUser cust, double balance) async {
     final shop = widget.me.shopName ?? widget.me.name;
-    final msg =
-        'আসসালামু আলাইকুম ${cust.name}, আপনার $shop দোকানে ${taka(balance)} বাকি আছে। অনুগ্রহ করে জমা দিন। — $shop';
+    final msg = Lang.t('remind_msg')
+        .replaceAll('{name}', cust.name)
+        .replaceAll('{shop}', shop)
+        .replaceAll('{amount}', taka(balance));
     final choice = await showDialog<String>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('বাকির রিমাইন্ডার'),
+        title: Text(Lang.t('remind_title')),
         content: Text(msg),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c), child: const Text('বাতিল')),
-          FilledButton(onPressed: () => Navigator.pop(c, 'sms'), child: const Text('SMS পাঠান')),
-          FilledButton(onPressed: () => Navigator.pop(c, 'wa'), child: const Text('WhatsApp')),
+          TextButton(onPressed: () => Navigator.pop(c), child: Text(Lang.t('cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(c, 'sms'), child: Text(Lang.t('send_sms'))),
+          FilledButton(onPressed: () => Navigator.pop(c, 'wa'), child: Text(Lang.t('whatsapp'))),
         ],
       ),
     );
@@ -692,7 +695,7 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
         : Uri.parse(
             'https://wa.me/88${phone.startsWith('0') ? phone.substring(1) : phone}?text=$encoded');
     if (!await launchUrl(uri)) {
-      if (context.mounted) snack(context, 'মেসেজ অ্যাপ খোলা যায়নি');
+      if (context.mounted) snack(context, Lang.t('msg_app_failed'));
     }
   }
 
@@ -713,7 +716,7 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
           child: TextField(
-            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'কাস্টমারের নাম বা নম্বর খুঁজুন', border: OutlineInputBorder()),
+            decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: Lang.t('search_hint'), border: const OutlineInputBorder()),
             onChanged: (v) => setState(() => _q = v),
           ),
         ),
@@ -721,13 +724,13 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
           child: Row(children: [
             ChoiceChip(
-              label: const Text('বাকি বেশি'),
+              label: Text(Lang.t('sort_due')),
               selected: _sortByDue,
               onSelected: (_) => setState(() => _sortByDue = true),
             ),
             const SizedBox(width: 8),
             ChoiceChip(
-              label: const Text('নাম অনুযায়ী'),
+              label: Text(Lang.t('sort_name')),
               selected: !_sortByDue,
               onSelected: (_) => setState(() => _sortByDue = false),
             ),
@@ -735,7 +738,7 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
         ),
         Expanded(
           child: filtered.isEmpty
-              ? const Center(child: Text('কোনো কাস্টমার নেই'))
+              ? Center(child: Text(Lang.t('no_customers')))
               : ListView.builder(
                   itemCount: filtered.length,
                   itemBuilder: (c, i) {
@@ -758,13 +761,13 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
                             decoration: BoxDecoration(
                                 color: Colors.red.shade100,
                                 borderRadius: BorderRadius.circular(8)),
-                            child: Text('${bn('$oldDays')} দিনের বকেয়া',
+                            child: Text(Lang.t('old_due_days').replaceAll('{days}', bn('$oldDays')),
                                 style: TextStyle(color: Colors.red.shade800, fontSize: 11, fontWeight: FontWeight.bold)),
                           ),
                         ],
                       ]),
                       subtitle: Text(bn(cust.phone)),
-                      trailing: Text('বাকি ${taka(t.balance)}',
+                      trailing: Text(Lang.t('due_amount').replaceAll('{amount}', taka(t.balance)),
                           style: TextStyle(color: t.balance > 0 ? Colors.red : Colors.green, fontWeight: FontWeight.bold)),
                       onTap: () => Navigator.push(
                         context,
@@ -777,7 +780,7 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
                                   IconButton(
                                     iconSize: 28,
                                     icon: const Icon(Icons.message),
-                                    tooltip: 'বাকির রিমাইন্ডার পাঠান',
+                                    tooltip: Lang.t('remind_tooltip'),
                                     onPressed: () => _remind(context, cust, t.balance),
                                   ),
                               ],
@@ -795,7 +798,7 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _createCustomer,
         icon: const Icon(Icons.person_add),
-        label: const Text('নতুন কাস্টমার'),
+        label: Text(Lang.t('new_customer')),
       ),
     );
   }

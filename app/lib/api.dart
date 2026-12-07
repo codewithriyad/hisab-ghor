@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'lang.dart';
 import 'local_db.dart';
 import 'models.dart';
 
@@ -70,7 +71,7 @@ class ApiClient {
     }
     final decoded = r.body.isEmpty ? <String, dynamic>{} : jsonDecode(r.body);
     if (r.statusCode >= 400) {
-      throw Exception(decoded is Map ? (decoded['error'] ?? 'সার্ভার ত্রুটি (${r.statusCode})') : 'সার্ভার ত্রুটি');
+      throw Exception(decoded is Map ? (decoded['error'] ?? Lang.t('server_error').replaceAll('{code}', '${r.statusCode}')) : Lang.t('server_error_plain'));
     }
     return decoded is Map<String, dynamic> ? decoded : {'data': decoded};
   }
@@ -238,9 +239,9 @@ class SyncService {
       await LocalDb.saveUsers(users);
       final entries = await api.listLedger();
       await LocalDb.replaceLedger(entries);
-      return 'সিঙ্ক সম্পন্ন';
+      return Lang.t('sync_done');
     } catch (e) {
-      return 'অফলাইন — লোকাল ক্যাশ দেখানো হচ্ছে';
+      return Lang.t('sync_offline');
     }
   }
 }

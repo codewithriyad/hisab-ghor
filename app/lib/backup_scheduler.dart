@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
+import 'lang.dart';
 import 'notify_service.dart';
 
 /// প্রতিদিন রাত ১২টা (০০:০০, Asia/Dhaka) অটো-ব্যাকআপ।
@@ -39,12 +40,11 @@ void backupCallbackDispatcher() {
         'auto_backup_due': true,
         'scheduled_time': prefs.getString('backup_time') ?? '00:00',
         'requested_at': DateTime.now().toIso8601String(),
-        'note': 'অ্যাপ খুললে এই কিউয়ের ব্যাকআপ আপনার নিজের Google Drive-এ আপলোড হবে।',
+        'note': Lang.t('auto_backup_note'),
       }));
       await prefs.setBool('backup_queued', true);
       await prefs.setString('last_backup_time', DateTime.now().toIso8601String());
-      await prefs.setString('last_backup_status',
-          'কিউয়ে আছে — অ্যাপ খুললে আপনার নিজের Google Drive-এ আপলোড হবে');
+      await prefs.setString('last_backup_status', Lang.t('auto_backup_queued'));
       return true;
     } catch (_) {
       return false;

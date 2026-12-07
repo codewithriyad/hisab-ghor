@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'backup_scheduler.dart';
 import 'drive_backup.dart';
+import 'lang.dart';
 import 'local_db.dart';
 import 'models.dart';
 import 'notify_service.dart';
@@ -67,13 +68,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await p.setString('google_client_id', _clientIdCtrl.text.trim());
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Client ID সংরক্ষিত হয়েছে — এখন জিমেইল বেছে কানেক্ট করুন')));
+          SnackBar(content: Text(Lang.t('client_id_saved'))));
     }
   }
 
   Future<void> _saveServerUrl() async {
     await widget.api.setServerUrl(_serverCtrl.text.trim());
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('সার্ভার URL সংরক্ষিত হয়েছে')));
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Lang.t('server_url_saved'))));
   }
 
   Future<void> _pickTime() async {
@@ -107,7 +108,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final msg = await _drive.uploadBackup(json);
       setState(() => _driveMsg = msg);
     } catch (e) {
-      setState(() => _driveMsg = 'ব্যাকআপ হয়নি: $e');
+      setState(() => _driveMsg = Lang.t('backup_failed').replaceAll('{error}', '$e'));
     } finally {
       await _loadPrefs();
       if (mounted) setState(() => _busy = false);
@@ -126,12 +127,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _clientIdCtrl.text = serverId;
       }
       final email = await _drive.connect();
-      setState(() => _driveMsg = 'কানেক্ট হয়েছে: $email — ব্যাকআপ শুধু এই অ্যাকাউন্টের Drive-এ যাবে');
+      setState(() => _driveMsg = Lang.t('drive_connected_msg').replaceAll('{email}', email));
       // কিউয়ে থাকা ব্যাকআপ থাকলে এখনই আপলোড করো
       if (await _drive.isQueued()) await _backupNow();
     } catch (e) {
       setState(() => _driveMsg =
-          'গুগল কানেক্ট হয়নি: $e\n\nমালিক প্যানেলে (ওয়েবসাইটে) Google OAuth Client ID দেওয়া আছে কি না দেখুন। না থাকলে উপরে Client ID দিন (একবার), তারপর আবার কানেক্ট করুন — তখন ফোনের জিমেইল তালিকা সরাসরি আসবে। সার্ভার সিঙ্ক ও লোকাল হিসাব এতে বন্ধ হবে না।');
+          Lang.t('drive_connect_failed').replaceAll('{error}', '$e'));
     } finally {
       await _loadPrefs();
       if (mounted) setState(() => _busy = false);
@@ -144,14 +145,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final files = await _drive.listBackups();
       if (files.isEmpty) {
-        setState(() => _driveMsg = 'আপনার Drive-এ কোনো ব্যাকআপ পাওয়া যায়নি');
+        setState(() => _driveMsg = Lang.t('no_backups_found'));
         return;
       }
       if (!mounted) return;
       final picked = await showDialog<Map<String, dynamic>>(
         context: context,
         builder: (c) => SimpleDialog(
-          title: const Text('কোন ব্যাকআপ রিস্টোর করবেন?'),
+          title: Text(Lang.t('which_backup_restore')),
           children: files.map((f) => SimpleDialogOption(
                 onPressed: () => Navigator.pop(c, f),
                 child: Text('${f['name']}  (${f['createdTime'] ?? ''})'),
@@ -161,9 +162,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (picked == null) return;
       final data = await _drive.downloadBackup(picked['id'] as String);
       await _applyRestore(data);
-      setState(() => _driveMsg = 'রিস্টোর সম্পন্ন — শুধু আপনার দেখার অধিকারের ডাটা ফেরানো হয়েছে');
+      setState(() => _driveMsg = Lang.t('restore_done'));
     } catch (e) {
-      setState(() => _driveMsg = 'রিস্টোর হয়নি: $e');
+      setState(() => _driveMsg = Lang.t('restore_failed').replaceAll('{error}', '$e'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -199,7 +200,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final file = File('${dir.path}/hisabghor-backup-${DateTime.now().toIso8601String().substring(0, 10)}.json');
     await file.writeAsString(jsonEncode(json));
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ফাইল সংরক্ষিত: ${file.path}')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Lang.t('file_saved').replaceAll('{path}', file.path))));
     }
   }
 
@@ -208,37 +209,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (res == null || res.files.single.path == null) return;
     final data = jsonDecode(await File(res.files.single.path!).readAsString()) as Map<String, dynamic>;
     await _applyRestore(data);
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('JSON থেকে রিস্টোর সম্পন্ন')));
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Lang.t('json_restore_done'))));
   }
 
   @override
   Widget build(BuildContext context) {
     final scopeText = widget.me.isOwner
-        ? 'আপনি মালিক — আপনার ব্যাকআপে সব ডাটা থাকবে।'
+        ? Lang.t('scope_owner')
         : widget.me.isShopkeeper
-            ? 'আপনি দোকানদার — আপনার ব্যাকআপে শুধু আপনার দোকানের কাস্টমার ও তাদের হিসাব থাকবে।'
-            : 'আপনি কাস্টমার — আপনার ব্যাকআপে শুধু আপনার নিজের হিসাব থাকবে।';
+            ? Lang.t('scope_shopkeeper')
+            : Lang.t('scope_customer');
     return Scaffold(
-      appBar: AppBar(title: const Text('সেটিংস ও ব্যাকআপ')),
+      appBar: AppBar(title: Text(Lang.t('settings_backup'))),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        const Text('সার্ভার', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        Text(Lang.t('language_section'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        const SizedBox(height: 8),
+        SegmentedButton<String>(
+          segments: const [
+            ButtonSegment(value: 'bn', label: Text('বাংলা')),
+            ButtonSegment(value: 'en', label: Text('English')),
+          ],
+          selected: {Lang.code.value},
+          onSelectionChanged: (s) async {
+            final p = await SharedPreferences.getInstance();
+            await p.setString('app_language', s.first);
+            Lang.code.value = s.first;
+            setState(() {});
+          },
+        ),
+        const Divider(height: 32),
+        Text(Lang.t('server'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         const SizedBox(height: 8),
         TextField(
           controller: _serverCtrl,
-          decoration: const InputDecoration(labelText: 'সার্ভার URL', border: OutlineInputBorder()),
+          decoration: InputDecoration(labelText: Lang.t('server_url'), border: const OutlineInputBorder()),
         ),
         const SizedBox(height: 8),
-        FilledButton(onPressed: _saveServerUrl, child: const Text('সার্ভার URL সংরক্ষণ করুন')),
-        const Text(
-          'সার্ভারই আসল ডাটা রাখে। ফোনের ডাটা শুধু অফলাইন ক্যাশ। '
-          'সার্ভার এখনো না বসালে ডিফল্ট URL কাজ করবে না — তখন অ্যাপ অফলাইন মোডে চলবে। '
-          'সার্ভার বসানোর ধাপ server/README.md-তে আছে।',
-          style: TextStyle(fontSize: 12, color: Colors.grey)),
+        FilledButton(onPressed: _saveServerUrl, child: Text(Lang.t('save_server_url'))),
+        Text(
+          Lang.t('server_note'),
+          style: const TextStyle(fontSize: 12, color: Colors.grey)),
         const Divider(height: 32),
-        const Text('দেখতে কেমন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        Text(Lang.t('appearance'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         SwitchListTile(
-          title: const Text('ডার্ক মোড'),
-          subtitle: const Text('রাতে চোখে আরাম — গাঢ় পর্দা'),
+          title: Text(Lang.t('dark_mode')),
+          subtitle: Text(Lang.t('dark_mode_sub')),
           value: widget.darkMode,
           onChanged: (v) async {
             widget.onDarkModeChanged(v);
@@ -247,10 +262,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         if (widget.me.isShopkeeper) ...[
           const Divider(height: 32),
-          const Text('নোটিফিকেশন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          Text(Lang.t('notifications'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
           SwitchListTile(
-            title: const Text('নতুন এন্ট্রির জানান'),
-            subtitle: const Text('কাস্টমার নতুন বাকি/জমা দিলে ফোনে জানান আসবে (প্রতি ১৫ মিনিটে যাচাই হয়)'),
+            title: Text(Lang.t('notify_new_entries')),
+            subtitle: Text(Lang.t('notify_new_entries_sub')),
             value: _notifyEnabled,
             onChanged: (v) async {
               final p = await SharedPreferences.getInstance();
@@ -266,44 +281,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ],
         const Divider(height: 32),
-        const Text('ব্যাকআপের মালিকানা — ভালো করে পড়ুন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        Text(Lang.t('backup_ownership_title'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         const SizedBox(height: 8),
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(color: Colors.green.shade50, borderRadius: BorderRadius.circular(12)),
           child: Text(
-            '• প্রত্যেকের ব্যাকআপ যায় শুধু তার নিজের Google Drive-এ — অন্য কারো Drive-এ নয়, মালিকের Drive-এও নয়।\n'
-            '• $scopeText\n'
-            '• মালিক সবার ডাটা দেখেন সার্ভারের প্যানেল থেকে — অন্যের Google Drive খুলে নয়। তিনি কখনো আপনার Drive ফাইল দেখতে পান না।\n'
-            '• রিস্টোরের সময়ও একই নিয়ম: আপনি শুধু নিজের দেখার অধিকারের ডাটাই ফেরত পাবেন।\n'
-            '• প্রতিদিন রাত ১২টায় (০০:০০, Asia/Dhaka) অটো-ব্যাকআপ আপনার নিজের কানেক্ট করা Drive-এ যায়।',
+            Lang.t('backup_ownership_body').replaceAll('{scope}', scopeText),
             style: const TextStyle(fontSize: 13),
           ),
         ),
         const Divider(height: 32),
-        const Text('Google Drive ব্যাকআপ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        Text(Lang.t('drive_backup'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         ListTile(
-          title: Text(_driveEmail == null ? 'গুগল অ্যাকাউন্ট কানেক্ট করা নেই' : 'কানেক্টেড: $_driveEmail'),
+          title: Text(_driveEmail == null
+              ? Lang.t('drive_not_connected')
+              : Lang.t('drive_connected').replaceAll('{email}', _driveEmail!)),
           subtitle: Text(_lastBackup == null
-              ? 'শেষ ব্যাকআপ: এখনো হয়নি'
-              : 'শেষ ব্যাকআপ: $_lastBackup${_queued ? '  • একটি ব্যাকআপ কিউয়ে আছে' : ''}'),
+              ? Lang.t('last_backup_none')
+              : Lang.t('last_backup').replaceAll('{info}', '$_lastBackup${_queued ? '  • ${Lang.t('backup_queued')}' : ''}')),
         ),
         TextField(
           controller: _clientIdCtrl,
-          decoration: const InputDecoration(
-            labelText: 'Google OAuth Client ID (সার্ভারে না থাকলে এখানে দিন)',
+          decoration: InputDecoration(
+            labelText: Lang.t('client_id_label'),
             hintText: 'xxxxx.apps.googleusercontent.com',
-            border: OutlineInputBorder(),
+            border: const OutlineInputBorder(),
           ),
         ),
         const SizedBox(height: 8),
-        FilledButton(onPressed: _saveClientId, child: const Text('Client ID সংরক্ষণ করুন')),
+        FilledButton(onPressed: _saveClientId, child: Text(Lang.t('save_client_id'))),
         const SizedBox(height: 8),
         Row(children: [
           Expanded(
             child: FilledButton(
               onPressed: _busy ? null : _connectDrive,
-              child: Text(_driveEmail == null ? 'জিমেইল বেছে কানেক্ট করুন' : 'অন্য জিমেইলে বদলান'),
+              child: Text(_driveEmail == null ? Lang.t('connect_gmail') : Lang.t('change_gmail')),
             ),
           ),
           const SizedBox(width: 8),
@@ -312,14 +325,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onPressed: _busy
                   ? null
                   : () async { await _drive.disconnect(); await _loadPrefs(); },
-              child: const Text('বিচ্ছিন্ন করুন'),
+              child: Text(Lang.t('disconnect')),
             ),
         ]),
         const SizedBox(height: 8),
         Row(children: [
-          Expanded(child: OutlinedButton(onPressed: _busy ? null : _backupNow, child: const Text('এখনই ব্যাকআপ করুন'))),
+          Expanded(child: OutlinedButton(onPressed: _busy ? null : _backupNow, child: Text(Lang.t('backup_now')))),
           const SizedBox(width: 8),
-          Expanded(child: OutlinedButton(onPressed: _busy ? null : _restoreFromDrive, child: const Text('Drive থেকে রিস্টোর'))),
+          Expanded(child: OutlinedButton(onPressed: _busy ? null : _restoreFromDrive, child: Text(Lang.t('restore_drive')))),
         ]),
         if (_driveMsg.isNotEmpty)
           Padding(
@@ -327,29 +340,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Text(_driveMsg, style: const TextStyle(fontSize: 13, color: Colors.red)),
           ),
         const SizedBox(height: 12),
-        const ExpansionTile(
-          title: Text('Google সেটআপের ধাপ (OAuth Client ID না থাকলে)'),
+        ExpansionTile(
+          title: Text(Lang.t('drive_setup_title')),
           children: [
             Padding(
-              padding: EdgeInsets.all(12),
+              padding: const EdgeInsets.all(12),
               child: Text(
-                '১. Google Cloud Console (console.cloud.google.com) খুলে নতুন প্রজেক্ট বানান।\n'
-                '২. APIs & Services → OAuth consent screen: External, অ্যাপের নাম "হিসাব ঘর" দিন।\n'
-                '৩. Credentials → Create Credentials → OAuth client ID → Android।\n'
-                '৪. Package name: com.swaptech.hisabghor, SHA-1: রিলিজ কীস্টোরের SHA-1 দিন।\n'
-                '৫. Google Drive API চালু করুন।\n'
-                '৬. google-services.json ডাউনলোড করে app/android/app/ ফোল্ডারে রাখুন, আবার APK বানান।\n'
-                'এই সেটআপ না হওয়া পর্যন্ত Drive ব্যাকআপ কাজ করবে না, তবে সার্ভার সিঙ্ক ও লোকাল হিসাব ঠিকই চলবে।',
-                style: TextStyle(fontSize: 13),
+                Lang.t('drive_setup_body'),
+                style: const TextStyle(fontSize: 13),
               ),
             ),
           ],
         ),
         const Divider(height: 32),
-        const Text('দৈনিক অটো-ব্যাকআপ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        Text(Lang.t('daily_backup'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         SwitchListTile(
-          title: const Text('প্রতিদিন অটো-ব্যাকআপ'),
-          subtitle: Text('সময়: ${bn(_backupTime)} (Asia/Dhaka) — শুধু ইন্টারনেট থাকলে'),
+          title: Text(Lang.t('auto_backup_daily')),
+          subtitle: Text(Lang.t('auto_backup_sub').replaceAll('{time}', bn(_backupTime))),
           value: _autoBackup,
           onChanged: (v) async {
             final p = await SharedPreferences.getInstance();
@@ -359,23 +366,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
           },
         ),
         ListTile(
-          title: const Text('ব্যাকআপের সময় বদলান'),
-          subtitle: Text('বর্তমান: ${bn(_backupTime)}'),
+          title: Text(Lang.t('change_backup_time')),
+          subtitle: Text(Lang.t('current_time').replaceAll('{time}', bn(_backupTime))),
           trailing: const Icon(Icons.access_time),
           onTap: _pickTime,
         ),
         const Divider(height: 32),
-        const Text('JSON এক্সপোর্ট / ইমপোর্ট', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        Text(Lang.t('json_export_import'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         Row(children: [
-          Expanded(child: OutlinedButton(onPressed: _exportJsonFile, child: const Text('JSON ফাইলে এক্সপোর্ট'))),
+          Expanded(child: OutlinedButton(onPressed: _exportJsonFile, child: Text(Lang.t('export_json')))),
           const SizedBox(width: 8),
-          Expanded(child: OutlinedButton(onPressed: _importJsonFile, child: const Text('JSON থেকে ইমপোর্ট'))),
+          Expanded(child: OutlinedButton(onPressed: _importJsonFile, child: Text(Lang.t('import_json')))),
         ]),
         const SizedBox(height: 16),
-        const Text(
-          'নোট: ভবিষ্যতে ক্লাউড সিঙ্ক সার্ভারেই থাকবে (VPS/Supabase)। '
-          'Google Drive শুধু প্রত্যেকের নিজের ব্যক্তিগত ব্যাকআপের জায়গা।',
-          style: TextStyle(fontSize: 12, color: Colors.grey)),
+        Text(
+          Lang.t('settings_footer_note'),
+          style: const TextStyle(fontSize: 12, color: Colors.grey)),
       ]),
     );
   }

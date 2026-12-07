@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
+import 'lang.dart';
 import 'models.dart';
 import 'printable_views.dart';
 
@@ -106,7 +107,7 @@ class CustomerPdfPreviewScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final view = LedgerPdfView(customer: customer, entries: entries, shopName: shopName);
     return Scaffold(
-      appBar: AppBar(title: const Text('হিসাবের PDF')),
+      appBar: AppBar(title: Text(Lang.t('pdf_ledger_appbar'))),
       body: SingleChildScrollView(child: view),
       bottomNavigationBar: SafeArea(
         child: Padding(
@@ -118,18 +119,18 @@ class CustomerPdfPreviewScreen extends StatelessWidget {
                   context: context,
                   content: view,
                   fileName: 'hisab-${customer.phone}.pdf',
-                  shareText: '${customer.name}-এর হিসাব — $shopName',
-                  subject: 'হিসাব ঘর — ${customer.name}',
+                  shareText: Lang.t('share_ledger_text').replaceAll('{name}', customer.name).replaceAll('{shop}', shopName),
+                  subject: Lang.t('share_ledger_subject').replaceAll('{name}', customer.name),
                 );
               } catch (e) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('PDF বানানো যায়নি: $e')));
+                      SnackBar(content: Text(Lang.t('pdf_failed').replaceAll('{error}', '$e'))));
                 }
               }
             },
             icon: const Icon(Icons.share),
-            label: const Text('PDF শেয়ার করুন'),
+            label: Text(Lang.t('share_pdf')),
           ),
         ),
       ),
@@ -151,7 +152,7 @@ class MonthlyPdfPreviewScreen extends StatelessWidget {
     final view = MonthlyPdfView(
         month: month, entries: entries, shopName: shopName, ownerName: ownerName);
     return Scaffold(
-      appBar: AppBar(title: const Text('মাসিক রিপোর্টের PDF')),
+      appBar: AppBar(title: Text(Lang.t('pdf_monthly_appbar'))),
       body: SingleChildScrollView(child: view),
       bottomNavigationBar: SafeArea(
         child: Padding(
@@ -164,18 +165,18 @@ class MonthlyPdfPreviewScreen extends StatelessWidget {
                   content: view,
                   fileName:
                       'hisab-report-${month.year}-${month.month.toString().padLeft(2, '0')}.pdf',
-                  shareText: 'মাসিক রিপোর্ট — $shopName',
-                  subject: 'হিসাব ঘর — মাসিক রিপোর্ট',
+                  shareText: Lang.t('share_monthly_text').replaceAll('{shop}', shopName),
+                  subject: Lang.t('share_monthly_subject'),
                 );
               } catch (e) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('PDF বানানো যায়নি: $e')));
+                      SnackBar(content: Text(Lang.t('pdf_failed').replaceAll('{error}', '$e'))));
                 }
               }
             },
             icon: const Icon(Icons.share),
-            label: const Text('PDF শেয়ার করুন'),
+            label: Text(Lang.t('share_pdf')),
           ),
         ),
       ),
