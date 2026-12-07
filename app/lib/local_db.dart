@@ -35,45 +35,6 @@ class LocalDb {
   static String pinHash(String phone, String pin) =>
       sha256.convert(utf8.encode('$phone:$pin:hisab-ghor')).toString();
 
-  /// ডেমো অ্যাকাউন্ট (সার্ভারের সিডের সঙ্গে একই ফোন/পিন) — সার্ভার না
-  /// থাকলেও অ্যাপ অফলাইনে চালানো যায়। সার্ভার লগইন সফল হলে সার্ভারের
-  /// ডাটাই ক্যাশে বসে।
-  static Future<void> seedDemo() async {
-    final d = await db;
-    Future<void> upsert(AppUser u, String pin) async {
-      await d.insert(
-        'users',
-        {...u.toDb(), 'pin_hash': pinHash(u.phone, pin)},
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-    }
-
-    await upsert(
-        const AppUser(id: 'demo-admin', name: 'সুপার অ্যাডমিন', phone: '01700000000', role: 'super_admin'),
-        '1234');
-    await upsert(
-        const AppUser(id: 'demo-shop', name: 'স্বপ্ন টেক দোকান', phone: '01711111111', role: 'shopkeeper', shopName: 'স্বপ্ন টেক'),
-        '1234');
-    await upsert(
-        const AppUser(id: 'demo-cust', name: 'রহিম উদ্দিন', phone: '01722222222', role: 'customer', shopkeeperId: 'demo-shop'),
-        '1234');
-    final existing = await d.query('ledger', limit: 1);
-    if (existing.isEmpty) {
-      for (final e in [
-        LedgerEntry(id: 'demo-l1', customerId: 'demo-cust', customerName: 'রহিম উদ্দিন', type: 'baki', amount: 1500, date: '2026-12-05', note: 'চাল-ডাল'),
-        LedgerEntry(id: 'demo-l2', customerId: 'demo-cust', customerName: 'রহিম উদ্দিন', type: 'baki', amount: 800, date: '2026-12-06', note: 'তেল-সাবান'),
-        LedgerEntry(id: 'demo-l3', customerId: 'demo-cust', customerName: 'রহিম উদ্দিন', type: 'joma', amount: 1000, date: '2026-12-07', note: 'নগদ জমা'),
-      ]) {
-        await d.insert('ledger', {
-          'id': e.id, 'customer_id': e.customerId, 'customer_name': e.customerName,
-          'type': e.type, 'amount': e.amount, 'date': e.date, 'note': e.note,
-          'created_by': 'demo-shop', 'pending_sync': 0,
-          'updated_at': DateTime.now().toIso8601String(),
-        });
-      }
-    }
-  }
-
   static Future<AppUser?> localLogin(String phone, String pin) async {
     final d = await db;
     final rows = await d.query('users', where: 'phone = ?', whereArgs: [phone], limit: 1);

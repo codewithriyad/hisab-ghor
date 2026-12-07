@@ -9,7 +9,6 @@ import 'settings_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await LocalDb.seedDemo();
   // দৈনিক রাত ১২টার অটো-ব্যাকআপ (WorkManager)। ব্যর্থ হলেও অ্যাপ চলে।
   try {
     await Workmanager().initialize(backupCallbackDispatcher);

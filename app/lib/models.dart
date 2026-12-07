@@ -1,7 +1,7 @@
 /// হিসাব ঘর — ডাটা মডেল। সার্ভারই সত্যের উৎস; ফোনের SQLite শুধু ক্যাশ।
 
 class AppUser {
-  final String id; // সার্ভার id (UUID) বা লোকাল ডেমো id
+  final String id; // সার্ভার id (UUID)
   final String name;
   final String phone;
   final String role; // super_admin | shopkeeper | customer

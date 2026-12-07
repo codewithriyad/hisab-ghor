@@ -48,11 +48,6 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  void _fill(String phone) {
-    _phone.text = phone;
-    _pin.text = '1234';
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -91,17 +86,9 @@ class _LoginScreenState extends State<LoginScreen> {
                     : const Text('লগইন করুন', style: TextStyle(fontSize: 18)),
               ),
             ),
-            const SizedBox(height: 24),
-            const Text('ডেমো অ্যাকাউন্ট (পিন ১২৩৪) — চাপ দিলে বসে যাবে:',
-                style: TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            Wrap(spacing: 8, children: [
-              ActionChip(label: const Text('সুপার অ্যাডমিন'), onPressed: () => _fill('01700000000')),
-              ActionChip(label: const Text('দোকানদার'), onPressed: () => _fill('01711111111')),
-              ActionChip(label: const Text('কাস্টমার (রহিম)'), onPressed: () => _fill('01722222222')),
-            ]),
             const SizedBox(height: 16),
-            Text('সার্ভার: ${widget.api.baseUrl}\nসার্ভার না থাকলে অফলাইন মোডে ডেমো ডাটা দিয়ে চলবে।',
+            Text('সার্ভার: ${widget.api.baseUrl}',
+                textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 12, color: Colors.grey)),
           ]),
         ),
