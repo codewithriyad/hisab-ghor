@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192">
+  <rect width="192" height="192" rx="44" fill="#12211D"/>
+  <path d="M96 34 L152 78 L140 78 L140 148 L116 148 L116 108 L76 108 L76 148 L52 148 L52 78 L40 78 Z" fill="#F7F3EA"/>
+  <rect x="82" y="122" width="28" height="4" rx="2" fill="#C9A227"/>
+  <rect x="82" y="132" width="28" height="4" rx="2" fill="#C9A227"/>
+  <rect x="82" y="90" width="28" height="4" rx="2" fill="#C9A227"/>
+  <circle cx="152" cy="148" r="18" fill="#C9A227"/>
+  <text x="152" y="155" font-size="20" text-anchor="middle" fill="#12211D" font-family="sans-serif" font-weight="bold">৳</text>
+</svg>
