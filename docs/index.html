@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>হিসাব ঘর — দোকানের বাকি খাতা</title>
+<meta name="description" content="হিসাব ঘর — দোকানের বাকি খাতার অ্যাপ। কাস্টমার আর দোকানদার নিজে অ্যাকাউন্ট খুলুন, বাকি/জমা লিখুন, Google Drive-এ ব্যাকআপ রাখুন।">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Serif+Bengali:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--cream:#F7F3EA;--ink:#12211D;--gold:#C9A227;--terracotta:#B45309;--teal:#0F766E;--paper:#FFFDF6}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--cream);color:var(--ink);font-family:'Hind Siliguri',sans-serif;line-height:1.8}
+h1,h2,h3{font-family:'Noto Serif Bengali',serif;line-height:1.4}
+.wrap{max-width:960px;margin:0 auto;padding:0 20px}
+header{padding:28px 0 8px;display:flex;align-items:center;gap:14px}
+header img{width:64px;height:64px;border-radius:16px;box-shadow:0 4px 14px rgba(18,33,29,.25)}
+header .name{font-family:'Noto Serif Bengali',serif;font-size:30px;font-weight:800}
+header .tag{font-size:14px;color:#5b6b62}
+.hero{text-align:center;padding:56px 0 40px}
+.hero h1{font-size:44px;font-weight:800}
+.hero h1 span{color:var(--terracotta)}
+.hero p{font-size:18px;color:#3d4a43;max-width:640px;margin:16px auto 0}
+.badge{display:inline-block;background:var(--ink);color:var(--cream);border-radius:20px;padding:4px 14px;font-size:13px;font-weight:600;margin-bottom:18px}
+.badge b{color:var(--gold)}
+.btn{display:inline-block;background:var(--ink);color:var(--cream);text-decoration:none;font-weight:700;font-size:19px;padding:15px 38px;border-radius:16px;margin-top:28px;box-shadow:0 8px 22px rgba(18,33,29,.3)}
+.btn:hover{background:#1d332c}
+.btn small{display:block;font-size:13px;font-weight:500;color:#d8c98a}
+.link{display:block;margin-top:14px;color:var(--teal);font-weight:600;text-decoration:none}
+section{padding:44px 0}
+section h2{font-size:28px;text-align:center;margin-bottom:8px}
+section .sub{text-align:center;color:#5b6b62;margin-bottom:28px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px}
+.card{background:var(--paper);border:1px solid #e7dfc8;border-radius:18px;padding:22px}
+.card .ic{font-size:30px}
+.card h3{font-size:19px;margin:8px 0 4px}
+.card p{font-size:15px;color:#4a584f}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;counter-reset:step}
+.step{background:var(--paper);border:1px solid #e7dfc8;border-radius:18px;padding:22px;position:relative}
+.step .n{width:40px;height:40px;border-radius:50%;background:var(--gold);color:var(--ink);font-weight:700;display:flex;align-items:center;justify-content:center;font-size:19px;margin-bottom:10px}
+.step h3{font-size:18px;margin-bottom:4px}
+.step p{font-size:15px;color:#4a584f}
+.note{background:#fff8e1;border:1px solid #f0df9e;border-radius:14px;padding:16px 20px;font-size:15px;margin-top:28px}
+footer{text-align:center;padding:36px 0 48px;color:#5b6b62;font-size:14px}
+footer a{color:var(--teal);text-decoration:none;font-weight:600}
+@media(max-width:600px){.hero h1{font-size:32px}header .name{font-size:24px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img src="https://raw.githubusercontent.com/codewithriyad/hisab-ghor/main/assets/brand/icon.svg" alt="হিসাব ঘর">
+    <div>
+      <div class="name">হিসাব ঘর</div>
+      <div class="tag">দোকানের বাকি খাতা — Swap Tech</div>
+    </div>
+  </header>
+
+  <div class="hero">
+    <div class="badge">নতুন সংস্করণ <b>v1.1.0</b> — অটো-আপডেট সহ</div>
+    <h1>দোকানের বাকি হিসাব,<br><span>এখন খাতার চেয়ে সহজ</span></h1>
+    <p>কাস্টমার আর দোকানদার নিজে অ্যাকাউন্ট খুলুন। বাকি নিলে আর টাকা জমা দিলে তারিখসহ লিখে রাখুন। হিসাব থাকে সার্ভারে — ফোন হারালেও হারাবে না।</p>
+    <a class="btn" href="https://github.com/codewithriyad/hisab-ghor/releases/latest/download/hisab-ghor-release.apk">⬇ APK ডাউনলোড করুন<small>Android ফোনের জন্য • বিনামূল্যে</small></a>
+    <a class="link" href="https://github.com/codewithriyad/hisab-ghor/releases">সব রিলিজ দেখুন →</a>
+  </div>
+
+  <section>
+    <h2>যা যা করতে পারবেন</h2>
+    <p class="sub">দোকানদার আর কাস্টমার — দুজনের জন্যই বানানো</p>
+    <div class="grid">
+      <div class="card"><div class="ic">👤</div><h3>নিজে অ্যাকাউন্ট</h3><p>কাস্টমার আর দোকানদার নিজে নিজে অ্যাকাউন্ট খুলতে পারে — নাম, মোবাইল নম্বর আর ৪ সংখ্যার পিন দিলেই হয়।</p></div>
+      <div class="card"><div class="ic">📒</div><h3>বাকি / জমা হিসাব</h3><p>তারিখ দিয়ে বাকি আর জমা এন্ট্রি। নামের উপর ক্লিক করলেই পুরো হিস্ট্রি — মোট বাকি, মোট জমা, বাকি আছে কত।</p></div>
+      <div class="card"><div class="ic">🔒</div><h3>আলাদা হিসাব, নিরাপদ</h3><p>একজনের ডাটা অন্যজন দেখতে, এডিট বা ডিলিট করতে পারে না। দোকানদারের এন্ট্রি শুধু দোকানদারই ঠিক করতে পারে।</p></div>
+      <div class="card"><div class="ic">☁️</div><h3>Google Drive ব্যাকআপ</h3><p>নিজের জিমেইল বেছে কানেক্ট করুন — ব্যাকআপ যাবে শুধু আপনার নিজের Drive-এ। প্রতিদিন রাত ১২টায় অটো-ব্যাকআপ।</p></div>
+      <div class="card"><div class="ic">📶</div><h3>অফলাইনেও চলে</h3><p>নেট না থাকলেও হিসাব লেখা যায়। নেট এলে সার্ভারের সাথে নিজে নিজে সিঙ্ক হয়ে যায়।</p></div>
+      <div class="card"><div class="ic">🔄</div><h3>ফোর্স অটো-আপডেট</h3><p>নতুন সংস্করণ এলে অ্যাপ আপডেট চাইবে — আপডেট না করলে অ্যাপ চলবে না, তাই কেউ নতুন ফিচার মিস করবে না।</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>শুরু করা খুব সহজ</h2>
+    <p class="sub">তিন ধাপেই হিসাব শুরু</p>
+    <div class="steps">
+      <div class="step"><div class="n">১</div><h3>ডাউনলোড করুন</h3><p>উপরের বোতাম থেকে APK ডাউনলোড করে ফোনে ইনস্টল করুন।</p></div>
+      <div class="step"><div class="n">২</div><h3>অ্যাকাউন্ট খুলুন</h3><p>কাস্টমার হলে দোকান বেছে নিন, দোকানদার হলে দোকানের নাম দিন।</p></div>
+      <div class="step"><div class="n">৩</div><h3>হিসাব রাখুন</h3><p>বাকি / জমা যোগ করুন — মোট আর বাকি নিজে নিজে হিসাব হয়ে যাবে।</p></div>
+    </div>
+    <div class="note">💡 <b>মালিক প্যানেল</b> ওয়েবসাইটে থাকে: <a href="https://hisabghor.swaptechbd.com">hisabghor.swaptechbd.com</a> — সেখান থেকে সব দোকান, কাস্টমার আর লেনদেন ম্যানেজ করা যায়।</div>
+  </section>
+
+  <footer>
+    <p>হিসাব ঘর — <a href="https://swaptechbd.com">Swap Tech</a> • ডাঃ নুরুজ্জামান প্লাজা, কানাগোলি, সাঁথিয়া বাজার, পাবনা</p>
+    <p><a href="https://github.com/codewithriyad/hisab-ghor">GitHub</a> • <a href="https://hisabghor.swaptechbd.com/privacy">গোপনীয়তা নীতি</a></p>
+  </footer>
+</div>
+</body>
+</html>
