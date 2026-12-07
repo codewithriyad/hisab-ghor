@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:ota_update/ota_update.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -59,11 +60,66 @@ class UpdateChecker {
 /// দেখায়। আপডেট না করলে অ্যাপ চালানো যায় না, তাই কেউ নতুন
 /// ফিচার মিস করে না। নেট না থাকলে বা রিলিজ না থাকলে এই স্ক্রিন
 /// আসে না — অ্যাপ স্বাভাবিকভাবে চলে।
-class ForceUpdateScreen extends StatelessWidget {
+///
+/// আপডেট অ্যাপের ভিতরেই হয়: নতুন APK অ্যাপ নিজে ডাউনলোড করে
+/// (প্রোগ্রেস দেখায়) তারপর ইনস্টলের পর্দা খোলে — আলাদা করে
+/// APK ডাউনলোড দিতে হয় না। প্রথমবার ফোনে "অজানা অ্যাপ ইনস্টল"
+/// অনুমতি চাইতে পারে — সেটা একবার চালু করলেই হয়।
+class ForceUpdateScreen extends StatefulWidget {
   final String version;
   final String url;
   const ForceUpdateScreen(
       {super.key, required this.version, required this.url});
+
+  @override
+  State<ForceUpdateScreen> createState() => _ForceUpdateScreenState();
+}
+
+class _ForceUpdateScreenState extends State<ForceUpdateScreen> {
+  bool _busy = false;
+  int _progress = 0;
+  String? _error;
+
+  void _startUpdate() {
+    // APK লিংক না হলে (রিলিজ পাতা) ব্রাউজারে খুলে দাও।
+    if (!widget.url.toLowerCase().endsWith('.apk')) {
+      launchUrl(Uri.parse(widget.url), mode: LaunchMode.externalApplication);
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _progress = 0;
+      _error = null;
+    });
+    OtaUpdate()
+        .execute(widget.url, destinationFilename: 'hisab-ghor.apk')
+        .listen((event) {
+      if (!mounted) return;
+      switch (event.status) {
+        case OtaStatus.DOWNLOADING:
+          setState(() => _progress = int.tryParse(event.value ?? '0') ?? 0);
+          break;
+        case OtaStatus.INSTALLING:
+          setState(() {
+            _busy = false;
+            _progress = 100;
+          });
+          break;
+        case OtaStatus.PERMISSION_NOT_GRANTED_ERROR:
+          setState(() {
+            _busy = false;
+            _error =
+                'ফোনের সেটিংসে গিয়ে এই অ্যাপের জন্য "অজানা অ্যাপ ইনস্টল" চালু করুন, তারপর আবার চাপুন।';
+          });
+          break;
+        default:
+          setState(() {
+            _busy = false;
+            _error = 'ডাউনলোড হয়নি — নেট দেখে আবার চাপুন।';
+          });
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -77,20 +133,26 @@ class ForceUpdateScreen extends StatelessWidget {
               style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
           Text(
-            'হিসাব ঘর $version এসেছে। নতুন ফিচার পেতে এখনই আপডেট করুন — আপডেট না করলে অ্যাপ চলবে না।',
+            'হিসাব ঘর ${widget.version} এসেছে। নতুন ফিচার পেতে এখনই আপডেট করুন — আপডেট না করলে অ্যাপ চলবে না।',
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 20),
-          FilledButton.icon(
-            onPressed: () async {
-              final uri = Uri.parse(url);
-              if (await canLaunchUrl(uri)) {
-                await launchUrl(uri, mode: LaunchMode.externalApplication);
-              }
-            },
-            icon: const Icon(Icons.download),
-            label: const Text('এখনই আপডেট করুন'),
-          ),
+          if (_busy) ...[
+            LinearProgressIndicator(
+                value: _progress > 0 ? _progress / 100 : null),
+            const SizedBox(height: 8),
+            Text('ডাউনলোড হচ্ছে… $_progress%'),
+          ] else
+            FilledButton.icon(
+              onPressed: _startUpdate,
+              icon: const Icon(Icons.download),
+              label: const Text('এখনই আপডেট করুন'),
+            ),
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            Text(_error!, textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.red)),
+          ],
         ]),
       ),
     );
