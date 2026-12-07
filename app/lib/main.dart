@@ -6,6 +6,7 @@ import 'backup_scheduler.dart';
 import 'models.dart';
 import 'screens.dart';
 import 'settings_screen.dart';
+import 'update_check.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -147,7 +148,7 @@ class OwnerWebNotice extends StatelessWidget {
   }
 }
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   final ApiClient api;
   final AppUser me;
   final String syncMsg;
@@ -156,13 +157,38 @@ class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.api, required this.me, required this.syncMsg, required this.onLogout, required this.onSynced});
 
   @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  Map<String, String>? _forceUpdate;
+
+  @override
+  void initState() {
+    super.initState();
+    // হোম খুললেই একবার নতুন সংস্করণ আছে কি না দেখো (ফোর্স অটো-আপডেট)।
+    // নতুন থাকলে আপডেট স্ক্রিন দেখায় — আপডেট না করলে অ্যাপ চলবে না।
+    UpdateChecker.check().then((upd) {
+      if (mounted && upd != null) setState(() => _forceUpdate = upd);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final me = widget.me;
+    final api = widget.api;
+    final syncMsg = widget.syncMsg;
+    final onLogout = widget.onLogout;
+    final onSynced = widget.onSynced;
     // প্যানেল অ্যাপে নেই — ওয়েবসাইটে (hisabghor.swaptechbd.com)।
-    final body = me.isOwner
-        ? OwnerWebNotice(me: me, onLogout: onLogout)
-        : me.isShopkeeper
-            ? ShopkeeperHome(api: api, me: me)
-            : CustomerHome(api: api, me: me);
+    final body = _forceUpdate != null
+        ? ForceUpdateScreen(
+            version: _forceUpdate!['version']!, url: _forceUpdate!['url']!)
+        : me.isOwner
+            ? OwnerWebNotice(me: me, onLogout: onLogout)
+            : me.isShopkeeper
+                ? ShopkeeperHome(api: api, me: me)
+                : CustomerHome(api: api, me: me);
     return Scaffold(
       appBar: AppBar(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
