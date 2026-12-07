@@ -53,30 +53,6 @@ async function initDb() {
     CREATE INDEX IF NOT EXISTS idx_ledger_customer ON ledger(customer_id, date DESC);
     CREATE INDEX IF NOT EXISTS idx_users_shopkeeper ON users(shopkeeper_id);
   `);
-  const { rows } = await pool.query('SELECT COUNT(*)::int AS c FROM users');
-  if (rows[0].c === 0) {
-    const pin = await bcrypt.hash('1234', 10);
-    const admin = await pool.query(
-      `INSERT INTO users(name,phone,pin_hash,role) VALUES('সুপার অ্যাডমিন','01700000000',$1,'super_admin') RETURNING id`,
-      [pin]);
-    const shop = await pool.query(
-      `INSERT INTO users(name,phone,pin_hash,role,shop_name) VALUES('স্বপ্ন টেক দোকান','01711111111',$1,'shopkeeper','স্বপ্ন টেক') RETURNING id`,
-      [pin]);
-    const cust = await pool.query(
-      `INSERT INTO users(name,phone,pin_hash,role,shopkeeper_id) VALUES('রহিম উদ্দিন','01722222222',$1,'customer',$2) RETURNING id`,
-      [pin, shop.rows[0].id]);
-    const cid = cust.rows[0].id, sid = shop.rows[0].id;
-    for (const [type, amount, date, note] of [
-      ['baki', 1500, '2026-12-05', 'চাল-ডাল'],
-      ['baki', 800, '2026-12-06', 'তেল-সাবান'],
-      ['joma', 1000, '2026-12-07', 'নগদ জমা'],
-    ]) {
-      await pool.query(
-        `INSERT INTO ledger(customer_id,type,amount,date,note,created_by) VALUES($1,$2,$3,$4,$5,$6)`,
-        [cid, type, amount, date, note, sid]);
-    }
-    console.log('Seeded demo users: admin 01700000000 / shop 01711111111 / customer 01722222222 (PIN 1234)');
-  }
 }
 
 const userJson = (u) => ({
