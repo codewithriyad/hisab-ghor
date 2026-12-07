@@ -103,6 +103,18 @@ class ApiClient {
     return user;
   }
 
+  /// সার্ভার সেটিংস — মালিক প্যানেলে দেওয়া Google OAuth Client ID।
+  /// সেটা থাকলে অ্যাপ সেখান থেকেই নেয়, প্রত্যেকের আলাদা করে দেওয়া লাগে না।
+  Future<String?> serverGoogleClientId() async {
+    try {
+      final res = await _req('GET', '/config');
+      final v = res['google_client_id'];
+      return (v is String && v.isNotEmpty) ? v : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// দোকানের তালিকা (কাস্টমার নিবন্ধনের সময় দোকান বাছাইয়ের জন্য)।
   Future<List<Map<String, dynamic>>> listShops() async {
     final res = await _req('GET', '/shops');

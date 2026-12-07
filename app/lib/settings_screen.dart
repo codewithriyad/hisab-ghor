@@ -111,13 +111,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _connectDrive() async {
     setState(() { _busy = true; _driveMsg = ''; });
     try {
+      // সার্ভারে মালিকের দেওয়া Client ID থাকলে সেটাই নাও — তাহলে
+      // ফোনের জিমেইল তালিকা সরাসরি আসে, আলাদা কিছু লাগে না।
+      final serverId = await widget.api.serverGoogleClientId();
+      if (serverId != null) {
+        final p = await SharedPreferences.getInstance();
+        await p.setString('google_client_id', serverId);
+        _clientIdCtrl.text = serverId;
+      }
       final email = await _drive.connect();
       setState(() => _driveMsg = 'কানেক্ট হয়েছে: $email — ব্যাকআপ শুধু এই অ্যাকাউন্টের Drive-এ যাবে');
       // কিউয়ে থাকা ব্যাকআপ থাকলে এখনই আপলোড করো
       if (await _drive.isQueued()) await _backupNow();
     } catch (e) {
       setState(() => _driveMsg =
-          'গুগল কানেক্ট হয়নি: $e\n\nউপরে Google OAuth Client ID দিন (একবার), তারপর আবার কানেক্ট করুন — তখন সরাসরি জিমেইল বাছাই আসবে। Client ID না থাকলে নিচের "Google সেটআপের ধাপ" দেখুন। সার্ভার সিঙ্ক ও লোকাল হিসাব এতে বন্ধ হবে না।');
+          'গুগল কানেক্ট হয়নি: $e\n\nমালিক প্যানেলে (ওয়েবসাইটে) Google OAuth Client ID দেওয়া আছে কি না দেখুন। না থাকলে উপরে Client ID দিন (একবার), তারপর আবার কানেক্ট করুন — তখন ফোনের জিমেইল তালিকা সরাসরি আসবে। সার্ভার সিঙ্ক ও লোকাল হিসাব এতে বন্ধ হবে না।');
     } finally {
       await _loadPrefs();
       if (mounted) setState(() => _busy = false);
@@ -246,7 +254,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         TextField(
           controller: _clientIdCtrl,
           decoration: const InputDecoration(
-            labelText: 'Google OAuth Client ID (একবার দিন)',
+            labelText: 'Google OAuth Client ID (সার্ভারে না থাকলে এখানে দিন)',
             hintText: 'xxxxx.apps.googleusercontent.com',
             border: OutlineInputBorder(),
           ),
