@@ -4,7 +4,7 @@ class AppUser {
   final String id; // সার্ভার id (UUID)
   final String name;
   final String phone;
-  final String role; // super_admin | shopkeeper | customer
+  final String role; // root | shopkeeper | customer
   final String? shopkeeperId; // কাস্টমারের ক্ষেত্রে: কোন দোকানদারের কাস্টমার
   final String? shopName;
 
@@ -17,12 +17,12 @@ class AppUser {
     this.shopName,
   });
 
-  bool get isAdmin => role == 'super_admin';
+  bool get isOwner => role == 'root';
   bool get isShopkeeper => role == 'shopkeeper';
   bool get isCustomer => role == 'customer';
 
   String get roleBn => switch (role) {
-        'super_admin' => 'সুপার অ্যাডমিন',
+        'root' => 'মালিক',
         'shopkeeper' => 'দোকানদার',
         _ => 'কাস্টমার',
       };

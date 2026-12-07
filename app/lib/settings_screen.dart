@@ -23,6 +23,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   final _serverCtrl = TextEditingController();
+  final _clientIdCtrl = TextEditingController();
   final _drive = DriveBackupService();
   String _backupTime = '00:00';
   bool _autoBackup = true;
@@ -41,6 +42,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _loadPrefs() async {
     final p = await SharedPreferences.getInstance();
+    _clientIdCtrl.text = p.getString('google_client_id') ?? '';
     _driveEmail = await _drive.connectedEmail();
     _lastBackup = await _drive.lastBackupInfo();
     _queued = await _drive.isQueued();
@@ -49,6 +51,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _backupTime = p.getString('backup_time') ?? '00:00';
         _autoBackup = p.getBool('auto_backup') ?? true;
       });
+    }
+  }
+
+  /// OAuth Client ID একবার বসালেই কানেক্ট বোতামে সরাসরি জিমেইল
+  /// অ্যাকাউন্ট বাছাইয়ের তালিকা আসে — আলাদা সেটআপ লাগে না।
+  Future<void> _saveClientId() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString('google_client_id', _clientIdCtrl.text.trim());
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Client ID সংরক্ষিত হয়েছে — এখন জিমেইল বেছে কানেক্ট করুন')));
     }
   }
 
@@ -74,7 +87,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<Map<String, dynamic>> _buildBackupJson() async {
     final customers = await LocalDb.customersFor(widget.me);
     final entries = await LocalDb.ledgerFor(widget.me);
-    final users = widget.me.isAdmin
+    final users = widget.me.isOwner
         ? await LocalDb.allUsers()
         : [widget.me, ...customers];
     return _drive.buildBackupJson(
@@ -104,7 +117,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (await _drive.isQueued()) await _backupNow();
     } catch (e) {
       setState(() => _driveMsg =
-          'গুগল কানেক্ট হয়নি: $e\n\nসেটআপ করতে হলে নিচের "Google সেটআপের ধাপ" দেখুন। সার্ভার সিঙ্ক ও লোকাল হিসাব এতে বন্ধ হবে না।');
+          'গুগল কানেক্ট হয়নি: $e\n\nউপরে Google OAuth Client ID দিন (একবার), তারপর আবার কানেক্ট করুন — তখন সরাসরি জিমেইল বাছাই আসবে। Client ID না থাকলে নিচের "Google সেটআপের ধাপ" দেখুন। সার্ভার সিঙ্ক ও লোকাল হিসাব এতে বন্ধ হবে না।');
     } finally {
       await _loadPrefs();
       if (mounted) setState(() => _busy = false);
@@ -146,7 +159,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final me = widget.me;
     final entries = (data['entries'] as List? ?? [])
         .map((e) => LedgerEntry.fromJson(e as Map<String, dynamic>))
-        .where((e) => me.isAdmin || me.isShopkeeper
+        .where((e) => me.isOwner || me.isShopkeeper
             ? true
             : e.customerId == me.id)
         .toList();
@@ -186,8 +199,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final scopeText = widget.me.isAdmin
-        ? 'আপনি সুপার অ্যাডমিন — আপনার ব্যাকআপে সব ডাটা থাকবে।'
+    final scopeText = widget.me.isOwner
+        ? 'আপনি মালিক — আপনার ব্যাকআপে সব ডাটা থাকবে।'
         : widget.me.isShopkeeper
             ? 'আপনি দোকানদার — আপনার ব্যাকআপে শুধু আপনার দোকানের কাস্টমার ও তাদের হিসাব থাকবে।'
             : 'আপনি কাস্টমার — আপনার ব্যাকআপে শুধু আপনার নিজের হিসাব থাকবে।';
@@ -214,9 +227,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(color: Colors.green.shade50, borderRadius: BorderRadius.circular(12)),
           child: Text(
-            '• প্রত্যেকের ব্যাকআপ যায় শুধু তার নিজের Google Drive-এ — অন্য কারো Drive-এ নয়, সুপার অ্যাডমিনের Drive-এও নয়।\n'
+            '• প্রত্যেকের ব্যাকআপ যায় শুধু তার নিজের Google Drive-এ — অন্য কারো Drive-এ নয়, মালিকের Drive-এও নয়।\n'
             '• $scopeText\n'
-            '• সুপার অ্যাডমিন সবার ডাটা দেখেন সার্ভারের অ্যাডমিন প্যানেল থেকে — অন্যের Google Drive খুলে নয়। তিনি কখনো আপনার Drive ফাইল দেখতে পান না।\n'
+            '• মালিক সবার ডাটা দেখেন সার্ভারের প্যানেল থেকে — অন্যের Google Drive খুলে নয়। তিনি কখনো আপনার Drive ফাইল দেখতে পান না।\n'
             '• রিস্টোরের সময়ও একই নিয়ম: আপনি শুধু নিজের দেখার অধিকারের ডাটাই ফেরত পাবেন।\n'
             '• প্রতিদিন রাত ১২টায় (০০:০০, Asia/Dhaka) অটো-ব্যাকআপ আপনার নিজের কানেক্ট করা Drive-এ যায়।',
             style: const TextStyle(fontSize: 13),
@@ -230,11 +243,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ? 'শেষ ব্যাকআপ: এখনো হয়নি'
               : 'শেষ ব্যাকআপ: $_lastBackup${_queued ? '  • একটি ব্যাকআপ কিউয়ে আছে' : ''}'),
         ),
+        TextField(
+          controller: _clientIdCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Google OAuth Client ID (একবার দিন)',
+            hintText: 'xxxxx.apps.googleusercontent.com',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 8),
+        FilledButton(onPressed: _saveClientId, child: const Text('Client ID সংরক্ষণ করুন')),
+        const SizedBox(height: 8),
         Row(children: [
           Expanded(
             child: FilledButton(
               onPressed: _busy ? null : _connectDrive,
-              child: Text(_driveEmail == null ? 'নিজের Google অ্যাকাউন্ট কানেক্ট করুন' : 'অন্য অ্যাকাউন্টে বদলান'),
+              child: Text(_driveEmail == null ? 'জিমেইল বেছে কানেক্ট করুন' : 'অন্য জিমেইলে বদলান'),
             ),
           ),
           const SizedBox(width: 8),

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,10 +10,10 @@ import 'utils.dart';
 ///
 ///  * প্রত্যেকের ব্যাকআপ যায় **শুধু তার নিজের** Google Drive-এ।
 ///    কাস্টমারের ব্যাকআপে শুধু তার নিজের লেজার, দোকানদারের ব্যাকআপে
-///    শুধু তার দোকানের কাস্টমার ও তাদের লেজার, সুপার অ্যাডমিনের
+///    শুধু তার দোকানের কাস্টমার ও তাদের লেজার, মালিকের
 ///    ব্যাকআপে সব ডাটা।
-///  * সুপার অ্যাডমিন সবার ডাটা দেখেন **সার্ভারের অ্যাডমিন প্যানেল
-///    থেকে** — অন্য কারো Google Drive খুলে নয়। সুপার অ্যাডমিন কখনো
+///  * মালিক সবার ডাটা দেখেন **সার্ভারের প্যানেল থেকে** —
+///    অন্য কারো Google Drive খুলে নয়। মালিক কখনো
 ///    অন্য ব্যবহারকারীর Drive ফাইল দেখতে বা খুলতে পারেন না।
 ///  * রিস্টোরও একই নিয়ম মানে: ব্যবহারকারী শুধু নিজের দেখার অধিকারের
 ///    ডাটাই রিস্টোর করতে পারেন; ফাইলে অন্যের ডাটা থাকলেও তা ফিল্টার
@@ -83,7 +84,12 @@ class DriveBackupService {
   }
 
   /// নিজের Drive-এ কানেক্ট। OAuth client না থাকলে ব্যতিক্রম ছোড়ে।
+  /// Windows/Linux কম্পিউটারে Google সাইন-ইন সমর্থিত নয় — সেখানে
+  /// JSON এক্সপোর্ট ব্যবহার করুন (macOS-এ চলে)।
   Future<String> connect() async {
+    if (Platform.isWindows || Platform.isLinux) {
+      throw Exception('এই কম্পিউটারে Google Drive কানেক্ট সমর্থিত নয় — JSON এক্সপোর্ট ব্যবহার করুন');
+    }
     await _ensureInit();
     final account = await _signIn.authenticate(scopeHint: [_driveScope]);
     final authz = await account.authorizationClient.authorizationForScopes([_driveScope]);
@@ -133,7 +139,7 @@ class DriveBackupService {
         : visibleCustomers.map((c) => c.id).toSet();
     final safeEntries = entries.where((e) => allowedCustomerIds.contains(e.customerId)).toList();
     final safeCustomers = visibleCustomers.where((c) => allowedCustomerIds.contains(c.id)).toList();
-    final scope = me.isAdmin
+    final scope = me.isOwner
         ? BackupScope.all
         : me.isShopkeeper
             ? BackupScope.shop

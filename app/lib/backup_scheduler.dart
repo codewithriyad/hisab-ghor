@@ -49,6 +49,8 @@ class BackupScheduler {
   /// দৈনিক ব্যাকআপ চালু: WorkManager periodic (24 ঘণ্টা), শুধু
   /// নেটওয়ার্ক থাকলে, ব্যাটারি সেভার নয় এমন অবস্থায়।
   static Future<void> scheduleDaily({required bool enabled}) async {
+    // WorkManager শুধু Android/iOS-এ চলে — ডেস্কটপে কিছু করার নেই।
+    if (!Platform.isAndroid && !Platform.isIOS) return;
     if (!enabled) {
       await Workmanager().cancelByUniqueName(backupTaskUnique);
       return;

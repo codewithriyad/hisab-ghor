@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'models.dart';
 
 /// লোকাল SQLite — শুধু অফলাইন ক্যাশ ও সিঙ্ক কিউ। সত্যের উৎস সার্ভার।
@@ -11,6 +13,12 @@ class LocalDb {
 
   static Future<Database> get db async {
     if (_db != null) return _db!;
+    // ডেস্কটপে (Windows/macOS/Linux) sqflite-এর FFI ড্রাইভার লাগে —
+    // মোবাইলের method-channel ড্রাইভার ডেস্কটপে নেই।
+    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+    }
     final dir = await getDatabasesPath();
     _db = await openDatabase(
       p.join(dir, 'hisab_ghor.db'),
@@ -55,7 +63,7 @@ class LocalDb {
 
   static Future<List<AppUser>> customersFor(AppUser me) async {
     final d = await db;
-    if (me.isAdmin) {
+    if (me.isOwner) {
       final rows = await d.query('users', where: 'role = ?', whereArgs: ['customer'], orderBy: 'name');
       return rows.map(AppUser.fromDb).toList();
     }

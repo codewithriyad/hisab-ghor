@@ -84,6 +84,31 @@ class ApiClient {
     return user;
   }
 
+  /// নিজে নিজে অ্যাকাউন্ট খোলা (পাবলিক) — সফল হলে সাথে সাথে লগইন হয়।
+  Future<AppUser> register({
+    required String name,
+    required String phone,
+    required String pin,
+    required String role,
+    String? shopName,
+    String? shopkeeperId,
+  }) async {
+    final res = await _req('POST', '/auth/register', {
+      'name': name, 'phone': phone, 'pin': pin, 'role': role,
+      if (shopName != null) 'shop_name': shopName,
+      if (shopkeeperId != null) 'shopkeeper_id': shopkeeperId,
+    });
+    final user = AppUser.fromJson(res['user']);
+    await saveSession('${res['token']}', user);
+    return user;
+  }
+
+  /// দোকানের তালিকা (কাস্টমার নিবন্ধনের সময় দোকান বাছাইয়ের জন্য)।
+  Future<List<Map<String, dynamic>>> listShops() async {
+    final res = await _req('GET', '/shops');
+    return (res['shops'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
   Future<List<AppUser>> listUsers() async {
     final res = await _req('GET', '/users');
     return (res['users'] as List).map((e) => AppUser.fromJson(e)).toList();

@@ -38,7 +38,7 @@ DateTime parseIso(String s) => DateTime.tryParse(s) ?? DateTime.now();
 /// এই নিয়ম সার্ভারেও (role check) আর অ্যাপেও (ফিল্টার) একইভাবে চলে।
 /// - কাস্টমার: শুধু নিজের লেজার
 /// - দোকানদার: নিজের দোকানের কাস্টমার + তাদের লেজার
-/// - সুপার অ্যাডমিন: সব ডাটা (সার্ভার থেকে, অন্যের Drive খুলে নয়)
+/// - মালিক: সব ডাটা (সার্ভার থেকে, অন্যের Drive খুলে নয়)
 enum BackupScope { ownLedger, shop, all }
 
 String backupScopeBn(BackupScope s) => switch (s) {
