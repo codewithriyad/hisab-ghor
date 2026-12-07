@@ -1,0 +1,10 @@
+# Build outputs and local tooling
+build/
+.dart_tool/
+downloads/
+*.log
+app/android/local.properties
+app/gradlew-version.log
+app/android/gradlew.orig
+server/node_modules/
+server/.env
