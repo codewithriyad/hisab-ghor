@@ -51,6 +51,10 @@ async function initDb() {
     );
     CREATE INDEX IF NOT EXISTS idx_ledger_customer ON ledger(customer_id, date DESC);
     CREATE INDEX IF NOT EXISTS idx_users_shopkeeper ON users(shopkeeper_id);
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL DEFAULT ''
+    );
   `);
 }
 
@@ -105,6 +109,24 @@ async function assertCustomerAccess(req, res, customerId) {
 
 // ---------- Health / Auth ----------
 app.get('/api/health', (req, res) => res.json({ ok: true, app: 'hisab-ghor', time: new Date().toISOString() }));
+
+// ---------- সেটিংস (মালিকের দেওয়া) ----------
+// Google OAuth Client ID একবার মালিক প্যানেলে দিলে সব অ্যাপ সেখান
+// থেকে নেয় — প্রত্যেকে নিজের ফোনের জিমেইল বেছে ব্যাকআপ চালু করে।
+// Client ID গোপন কিছু নয় (অ্যাপে এমবেড থাকে), তাই GET পাবলিক।
+app.get('/api/config', async (req, res) => {
+  const r = await pool.query(`SELECT value FROM settings WHERE key = 'google_client_id'`);
+  res.json({ google_client_id: r.rows[0]?.value || null });
+});
+
+app.put('/api/config', auth, requireRole('root'), async (req, res) => {
+  const id = String(req.body.google_client_id || '').trim();
+  await pool.query(
+    `INSERT INTO settings(key, value) VALUES ('google_client_id', $1)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [id]);
+  res.json({ ok: true, google_client_id: id || null });
+});
 
 app.post('/api/auth/login', async (req, res) => {
   const { phone, pin } = req.body || {};
