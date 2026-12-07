@@ -76,9 +76,9 @@ class LedgerEntry {
 
   bool get isBaki => type == 'baki';
 
-  /// জমার মাধ্যম বাংলায়: নগদ / বিকাশ / নগদ।
+  /// জমার মাধ্যম বাংলায়: ক্যাশ / বিকাশ / নগদ।
   String get paymentMethodBn => switch (paymentMethod) {
-        'cash' => 'নগদ',
+        'cash' => 'ক্যাশ',
         'bkash' => 'বিকাশ',
         'nagad' => 'নগদ',
         _ => '',

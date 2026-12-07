@@ -268,7 +268,7 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
   final amountCtrl = TextEditingController(text: existing == null ? '' : existing.amount.toStringAsFixed(0));
   final noteCtrl = TextEditingController(text: existing?.note ?? '');
   var type = existing?.type ?? 'baki';
-  // জমার মাধ্যম — শুধু জমা দিলে দেখায়: নগদ / বিকাশ / নগদ।
+  // জমার মাধ্যম — শুধু জমা দিলে দেখায়: ক্যাশ / বিকাশ / নগদ।
   var method = existing?.paymentMethod ?? 'cash';
   var date = existing == null ? DateTime.now() : parseIso(existing.date);
   var saved = false;
@@ -295,7 +295,7 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
                 const SizedBox(height: 6),
                 SegmentedButton<String>(
                   segments: const [
-                    ButtonSegment(value: 'cash', label: Text('নগদ')),
+                    ButtonSegment(value: 'cash', label: Text('ক্যাশ')),
                     ButtonSegment(value: 'bkash', label: Text('বিকাশ')),
                     ButtonSegment(value: 'nagad', label: Text('নগদ')),
                   ],
