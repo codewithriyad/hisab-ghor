@@ -99,6 +99,52 @@ class _HisabGhorAppState extends State<HisabGhorApp> {
   }
 }
 
+/// সুপার অ্যাডমিন অ্যাপে লগইন করলে এই নোটিশ দেখবে — অ্যাডমিন প্যানেল
+/// শুধু ওয়েবসাইটে। অ্যাপে কোনো ইউজার ম্যানেজমেন্ট বা সবার ডাটা নেই।
+class AdminWebNotice extends StatelessWidget {
+  final AppUser me;
+  final VoidCallback onLogout;
+  const AdminWebNotice({super.key, required this.me, required this.onLogout});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.admin_panel_settings, size: 64, color: Color(0xFFC9A227)),
+          const SizedBox(height: 16),
+          const Text('সুপার অ্যাডমিন প্যানেল অ্যাপে নেই',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 12),
+          Text('${me.name} — আপনি সুপার অ্যাডমিন। সবার ডাটা দেখতে, এডিট/ডিলিট করতে ও পিন রিসেট করতে ওয়েবসাইটের অ্যাডমিন প্যানেল ব্যবহার করুন।',
+              textAlign: TextAlign.center),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFF12211D),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: const Text('hisabghor.swaptechbd.com',
+                style: TextStyle(color: Color(0xFFC9A227), fontSize: 18, fontWeight: FontWeight.bold)),
+          ),
+          const SizedBox(height: 16),
+          const Text('অ্যাপটি শুধু কাস্টমার ও দোকানদারের জন্য।',
+              style: TextStyle(color: Colors.grey)),
+          const SizedBox(height: 24),
+          FilledButton.icon(
+            onPressed: onLogout,
+            icon: const Icon(Icons.logout),
+            label: const Text('লগআউট করুন'),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
 class HomeScreen extends StatelessWidget {
   final ApiClient api;
   final AppUser me;
@@ -109,8 +155,9 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // সুপার অ্যাডমিন প্যানেল অ্যাপে নেই — ওয়েবসাইটে (hisabghor.swaptechbd.com)।
     final body = me.isAdmin
-        ? AdminHome(api: api, me: me)
+        ? AdminWebNotice(me: me, onLogout: onLogout)
         : me.isShopkeeper
             ? ShopkeeperHome(api: api, me: me)
             : CustomerHome(api: api, me: me);
@@ -120,26 +167,29 @@ class HomeScreen extends StatelessWidget {
           const Text('হিসাব ঘর'),
           Text('${me.name} • ${me.roleBn}', style: const TextStyle(fontSize: 12)),
         ]),
+        // অ্যাডমিনের জন্য সিঙ্ক/সেটিংস নেই — তার কাজ শুধু ওয়েবসাইটে।
         actions: [
-          IconButton(
-            icon: const Icon(Icons.sync),
-            tooltip: 'সার্ভার থেকে সিঙ্ক',
-            onPressed: () async {
-              final m = await SyncService(api).sync(me);
-              onSynced(m);
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
-              }
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.settings),
-            tooltip: 'সেটিংস ও ব্যাকআপ',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => SettingsScreen(api: api, me: me)),
+          if (!me.isAdmin)
+            IconButton(
+              icon: const Icon(Icons.sync),
+              tooltip: 'সার্ভার থেকে সিঙ্ক',
+              onPressed: () async {
+                final m = await SyncService(api).sync(me);
+                onSynced(m);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+                }
+              },
             ),
-          ),
+          if (!me.isAdmin)
+            IconButton(
+              icon: const Icon(Icons.settings),
+              tooltip: 'সেটিংস ও ব্যাকআপ',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => SettingsScreen(api: api, me: me)),
+              ),
+            ),
           IconButton(icon: const Icon(Icons.logout), tooltip: 'লগআউট', onPressed: onLogout),
         ],
       ),
