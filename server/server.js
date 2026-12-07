@@ -1,0 +1,392 @@
+// হিসাব ঘর — সার্ভার (Node.js + Express + PostgreSQL)
+// সার্ভারই সত্যের উৎস। সব role/ownership যাচাই সার্ভারে হয় —
+// অ্যাপের ফিল্টার শুধু UI সুবিধা, নিরাপত্তা নয়।
+require('dotenv').config();
+const express = require('express');
+const cors = require('cors');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const { Pool } = require('pg');
+
+const PORT = process.env.PORT || 3000;
+const JWT_SECRET = process.env.JWT_SECRET || 'dev-only-change-me';
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL ||
+    'postgres://hisabghor:change-me@localhost:5432/hisabghor',
+});
+
+const app = express();
+app.use(cors());
+app.use(express.json({ limit: '5mb' }));
+
+// ---------- DB init + seed ----------
+async function initDb() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      name TEXT NOT NULL,
+      phone TEXT UNIQUE NOT NULL,
+      pin_hash TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('super_admin','shopkeeper','customer')),
+      shopkeeper_id UUID REFERENCES users(id) ON DELETE SET NULL,
+      shop_name TEXT,
+      created_at TIMESTAMPTZ DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS ledger (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      customer_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      type TEXT NOT NULL CHECK (type IN ('baki','joma')),
+      amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+      date DATE NOT NULL,
+      note TEXT DEFAULT '',
+      created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+      created_at TIMESTAMPTZ DEFAULT now(),
+      updated_at TIMESTAMPTZ DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS idx_ledger_customer ON ledger(customer_id, date DESC);
+    CREATE INDEX IF NOT EXISTS idx_users_shopkeeper ON users(shopkeeper_id);
+  `);
+  const { rows } = await pool.query('SELECT COUNT(*)::int AS c FROM users');
+  if (rows[0].c === 0) {
+    const pin = await bcrypt.hash('1234', 10);
+    const admin = await pool.query(
+      `INSERT INTO users(name,phone,pin_hash,role) VALUES('সুপার অ্যাডমিন','01700000000',$1,'super_admin') RETURNING id`,
+      [pin]);
+    const shop = await pool.query(
+      `INSERT INTO users(name,phone,pin_hash,role,shop_name) VALUES('স্বপ্ন টেক দোকান','01711111111',$1,'shopkeeper','স্বপ্ন টেক') RETURNING id`,
+      [pin]);
+    const cust = await pool.query(
+      `INSERT INTO users(name,phone,pin_hash,role,shopkeeper_id) VALUES('রহিম উদ্দিন','01722222222',$1,'customer',$2) RETURNING id`,
+      [pin, shop.rows[0].id]);
+    const cid = cust.rows[0].id, sid = shop.rows[0].id;
+    for (const [type, amount, date, note] of [
+      ['baki', 1500, '2026-12-05', 'চাল-ডাল'],
+      ['baki', 800, '2026-12-06', 'তেল-সাবান'],
+      ['joma', 1000, '2026-12-07', 'নগদ জমা'],
+    ]) {
+      await pool.query(
+        `INSERT INTO ledger(customer_id,type,amount,date,note,created_by) VALUES($1,$2,$3,$4,$5,$6)`,
+        [cid, type, amount, date, note, sid]);
+    }
+    console.log('Seeded demo users: admin 01700000000 / shop 01711111111 / customer 01722222222 (PIN 1234)');
+  }
+}
+
+const userJson = (u) => ({
+  id: u.id, name: u.name, phone: u.phone, role: u.role,
+  shopkeeper_id: u.shopkeeper_id, shop_name: u.shop_name,
+});
+
+const entryJson = (e) => ({
+  id: e.id, customer_id: e.customer_id, customer_name: e.customer_name,
+  type: e.type, amount: Number(e.amount),
+  date: e.date instanceof Date ? e.date.toISOString().slice(0, 10) : e.date,
+  note: e.note || '', created_by: e.created_by,
+});
+
+// ---------- Auth ----------
+function auth(req, res, next) {
+  const h = req.headers.authorization || '';
+  const token = h.startsWith('Bearer ') ? h.slice(7) : null;
+  if (!token) return res.status(401).json({ error: 'লগইন প্রয়োজন' });
+  try {
+    req.user = jwt.verify(token, JWT_SECRET);
+    next();
+  } catch {
+    return res.status(401).json({ error: 'সেশন শেষ — আবার লগইন করুন' });
+  }
+}
+
+function requireRole(...roles) {
+  return (req, res, next) =>
+    roles.includes(req.user.role) ? next() : res.status(403).json({ error: 'এই কাজের অধিকার নেই' });
+}
+
+// কাস্টমারটি কি এই ব্যবহারকারীর দেখার অধিকারে পড়ে?
+async function customerVisibleTo(user, customerId) {
+  if (user.role === 'super_admin') return true;
+  if (user.role === 'customer') return user.id === customerId;
+  const { rows } = await pool.query(
+    'SELECT 1 FROM users WHERE id=$1 AND role=$2 AND shopkeeper_id=$3',
+    [customerId, 'customer', user.id]);
+  return rows.length > 0;
+}
+
+async function assertCustomerAccess(req, res, customerId) {
+  if (!customerId) return res.status(400).json({ error: 'customer_id দিন' });
+  if (!(await customerVisibleTo(req.user, customerId))) {
+    res.status(403).json({ error: 'এই কাস্টমারের ডাটা দেখার অধিকার নেই' });
+    return false;
+  }
+  return true;
+}
+
+// ---------- Health / Auth ----------
+app.get('/api/health', (req, res) => res.json({ ok: true, app: 'hisab-ghor', time: new Date().toISOString() }));
+
+app.post('/api/auth/login', async (req, res) => {
+  const { phone, pin } = req.body || {};
+  if (!phone || !pin) return res.status(400).json({ error: 'মোবাইল নম্বর ও পিন দিন' });
+  const { rows } = await pool.query('SELECT * FROM users WHERE phone=$1', [String(phone).trim()]);
+  if (!rows.length) return res.status(401).json({ error: 'মোবাইল নম্বর বা পিন ভুল' });
+  const ok = await bcrypt.compare(String(pin), rows[0].pin_hash);
+  if (!ok) return res.status(401).json({ error: 'মোবাইল নম্বর বা পিন ভুল' });
+  const user = rows[0];
+  const token = jwt.sign({ id: user.id, phone: user.phone, role: user.role }, JWT_SECRET, { expiresIn: '30d' });
+  res.json({ token, user: userJson(user) });
+});
+
+app.get('/api/me', auth, async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM users WHERE id=$1', [req.user.id]);
+  if (!rows.length) return res.status(404).json({ error: 'ব্যবহারকারী পাওয়া যায়নি' });
+  res.json({ user: userJson(rows[0]) });
+});
+
+// ---------- Users ----------
+app.get('/api/users', auth, async (req, res) => {
+  let rows;
+  if (req.user.role === 'super_admin') {
+    rows = (await pool.query('SELECT * FROM users ORDER BY role, name')).rows;
+  } else if (req.user.role === 'shopkeeper') {
+    rows = (await pool.query(
+      `SELECT * FROM users WHERE id=$1 OR shopkeeper_id=$1 ORDER BY role, name`, [req.user.id])).rows;
+  } else {
+    rows = (await pool.query('SELECT * FROM users WHERE id=$1', [req.user.id])).rows;
+  }
+  res.json({ users: rows.map(userJson) });
+});
+
+app.get('/api/customers', auth, async (req, res) => {
+  let rows;
+  if (req.user.role === 'super_admin') {
+    rows = (await pool.query(`SELECT * FROM users WHERE role='customer' ORDER BY name`)).rows;
+  } else if (req.user.role === 'shopkeeper') {
+    rows = (await pool.query(
+      `SELECT * FROM users WHERE role='customer' AND shopkeeper_id=$1 ORDER BY name`, [req.user.id])).rows;
+  } else {
+    rows = (await pool.query(`SELECT * FROM users WHERE id=$1`, [req.user.id])).rows;
+  }
+  res.json({ customers: rows.map(userJson) });
+});
+
+app.post('/api/users', auth, requireRole('super_admin', 'shopkeeper'), async (req, res) => {
+  const { name, phone, pin, role, shopkeeper_id, shop_name } = req.body || {};
+  if (!name || !phone || !pin) return res.status(400).json({ error: 'নাম, মোবাইল নম্বর ও পিন দিন' });
+  if (req.user.role === 'shopkeeper' && role !== 'customer') {
+    return res.status(403).json({ error: 'দোকানদার শুধু কাস্টমার বানাতে পারেন' });
+  }
+  if (!['super_admin', 'shopkeeper', 'customer'].includes(role)) {
+    return res.status(400).json({ error: 'ভুল role' });
+  }
+  const shopId = role === 'customer'
+    ? (req.user.role === 'shopkeeper' ? req.user.id : (shopkeeper_id || null))
+    : null;
+  try {
+    const hash = await bcrypt.hash(String(pin), 10);
+    const { rows } = await pool.query(
+      `INSERT INTO users(name,phone,pin_hash,role,shopkeeper_id,shop_name)
+       VALUES($1,$2,$3,$4,$5,$6) RETURNING *`,
+      [name, String(phone).trim(), hash, role, shopId, shop_name || null]);
+    res.status(201).json({ user: userJson(rows[0]) });
+  } catch (e) {
+    if (e.code === '23505') return res.status(409).json({ error: 'এই মোবাইল নম্বরে অ্যাকাউন্ট আছে' });
+    throw e;
+  }
+});
+
+app.put('/api/users/:id', auth, async (req, res) => {
+  const { name, phone } = req.body || {};
+  const { rows: target } = await pool.query('SELECT * FROM users WHERE id=$1', [req.params.id]);
+  if (!target.length) return res.status(404).json({ error: 'ব্যবহারকারী পাওয়া যায়নি' });
+  const t = target[0];
+  const allowed = req.user.role === 'super_admin' ||
+    (req.user.role === 'shopkeeper' && t.role === 'customer' && t.shopkeeper_id === req.user.id);
+  if (!allowed) return res.status(403).json({ error: 'এডিটের অধিকার নেই' });
+  const { rows } = await pool.query(
+    `UPDATE users SET name=COALESCE($1,name), phone=COALESCE($2,phone) WHERE id=$3 RETURNING *`,
+    [name || null, phone ? String(phone).trim() : null, req.params.id]);
+  res.json({ user: userJson(rows[0]) });
+});
+
+app.delete('/api/users/:id', auth, requireRole('super_admin'), async (req, res) => {
+  if (req.params.id === req.user.id) return res.status(400).json({ error: 'নিজের অ্যাকাউন্ট মোছা যায় না' });
+  const r = await pool.query('DELETE FROM users WHERE id=$1', [req.params.id]);
+  if (!r.rowCount) return res.status(404).json({ error: 'ব্যবহারকারী পাওয়া যায়নি' });
+  res.json({ ok: true });
+});
+
+app.post('/api/users/:id/reset-pin', auth, async (req, res) => {
+  const { pin } = req.body || {};
+  if (!pin || String(pin).length !== 4) return res.status(400).json({ error: '৪ সংখ্যার পিন দিন' });
+  const { rows: target } = await pool.query('SELECT * FROM users WHERE id=$1', [req.params.id]);
+  if (!target.length) return res.status(404).json({ error: 'ব্যবহারকারী পাওয়া যায়নি' });
+  const t = target[0];
+  const allowed = req.user.role === 'super_admin' ||
+    (req.user.role === 'shopkeeper' && t.role === 'customer' && t.shopkeeper_id === req.user.id);
+  if (!allowed) return res.status(403).json({ error: 'পিন রিসেটের অধিকার নেই' });
+  const hash = await bcrypt.hash(String(pin), 10);
+  await pool.query('UPDATE users SET pin_hash=$1 WHERE id=$2', [hash, req.params.id]);
+  res.json({ ok: true });
+});
+
+// ---------- Ledger ----------
+app.get('/api/ledger', auth, async (req, res) => {
+  const customerId = req.query.customer_id;
+  let rows;
+  if (req.user.role === 'super_admin') {
+    rows = customerId
+      ? (await pool.query(
+          `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id
+           WHERE l.customer_id=$1 ORDER BY l.date DESC, l.created_at DESC`, [customerId])).rows
+      : (await pool.query(
+          `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id
+           ORDER BY l.date DESC, l.created_at DESC`)).rows;
+  } else if (req.user.role === 'shopkeeper') {
+    if (customerId && !(await customerVisibleTo(req.user, customerId))) {
+      return res.status(403).json({ error: 'এই কাস্টমারের ডাটা দেখার অধিকার নেই' });
+    }
+    rows = customerId
+      ? (await pool.query(
+          `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id
+           WHERE l.customer_id=$1 ORDER BY l.date DESC`, [customerId])).rows
+      : (await pool.query(
+          `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id
+           WHERE u.shopkeeper_id=$1 ORDER BY l.date DESC`, [req.user.id])).rows;
+  } else {
+    // কাস্টমার: অন্যের customer_id চাইলেও 403 — শুধু নিজেরটাই।
+    if (customerId && customerId !== req.user.id) {
+      return res.status(403).json({ error: 'এই কাস্টমারের ডাটা দেখার অধিকার নেই' });
+    }
+    rows = (await pool.query(
+      `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id
+       WHERE l.customer_id=$1 ORDER BY l.date DESC`, [req.user.id])).rows;
+  }
+  res.json({ entries: rows.map(entryJson) });
+});
+
+app.get('/api/ledger/totals', auth, async (req, res) => {
+  const customerId = req.query.customer_id || (req.user.role === 'customer' ? req.user.id : null);
+  if (customerId && !(await assertCustomerAccess(req, res, customerId))) return;
+  let q, args;
+  if (customerId) { q = 'WHERE customer_id=$1'; args = [customerId]; }
+  else if (req.user.role === 'shopkeeper') {
+    q = 'WHERE customer_id IN (SELECT id FROM users WHERE shopkeeper_id=$1)'; args = [req.user.id];
+  } else { q = ''; args = []; }
+  const { rows } = await pool.query(
+    `SELECT COALESCE(SUM(CASE WHEN type='baki' THEN amount ELSE 0 END),0) AS total_baki,
+            COALESCE(SUM(CASE WHEN type='joma' THEN amount ELSE 0 END),0) AS total_joma
+     FROM ledger ${q}`, args);
+  res.json({ total_baki: Number(rows[0].total_baki), total_joma: Number(rows[0].total_joma) });
+});
+
+app.post('/api/ledger', auth, async (req, res) => {
+  const { customer_id, type, amount, date, note } = req.body || {};
+  if (!(await assertCustomerAccess(req, res, customer_id))) return;
+  if (!['baki', 'joma'].includes(type)) return res.status(400).json({ error: 'type বাকি বা জমা হতে হবে' });
+  const amt = Number(amount);
+  if (!amt || amt <= 0) return res.status(400).json({ error: 'সঠিক টাকার পরিমাণ দিন' });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return res.status(400).json({ error: 'তারিখ YYYY-MM-DD হতে হবে' });
+  const { rows } = await pool.query(
+    `INSERT INTO ledger(customer_id,type,amount,date,note,created_by)
+     VALUES($1,$2,$3,$4,$5,$6) RETURNING *`,
+    [customer_id, type, amt, date, note || '', req.user.id]);
+  const named = await pool.query(
+    `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id WHERE l.id=$1`,
+    [rows[0].id]);
+  res.status(201).json({ entry: entryJson(named.rows[0]) });
+});
+
+app.put('/api/ledger/:id', auth, async (req, res) => {
+  const { rows: cur } = await pool.query('SELECT * FROM ledger WHERE id=$1', [req.params.id]);
+  if (!cur.length) return res.status(404).json({ error: 'এন্ট্রি পাওয়া যায়নি' });
+  if (!(await assertCustomerAccess(req, res, cur[0].customer_id))) return;
+  const { type, amount, date, note } = req.body || {};
+  const amt = amount === undefined ? cur[0].amount : Number(amount);
+  if (type && !['baki', 'joma'].includes(type)) return res.status(400).json({ error: 'type বাকি বা জমা হতে হবে' });
+  if (amount !== undefined && (!amt || amt <= 0)) return res.status(400).json({ error: 'সঠিক টাকার পরিমাণ দিন' });
+  const { rows } = await pool.query(
+    `UPDATE ledger SET type=COALESCE($1,type), amount=$2, date=COALESCE($3,date),
+       note=COALESCE($4,note), updated_at=now() WHERE id=$5 RETURNING *`,
+    [type || null, amt, date || null, note ?? null, req.params.id]);
+  const named = await pool.query(
+    `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id WHERE l.id=$1`,
+    [rows[0].id]);
+  res.json({ entry: entryJson(named.rows[0]) });
+});
+
+app.delete('/api/ledger/:id', auth, async (req, res) => {
+  const { rows: cur } = await pool.query('SELECT * FROM ledger WHERE id=$1', [req.params.id]);
+  if (!cur.length) return res.status(404).json({ error: 'এন্ট্রি পাওয়া যায়নি' });
+  if (!(await assertCustomerAccess(req, res, cur[0].customer_id))) return;
+  await pool.query('DELETE FROM ledger WHERE id=$1', [req.params.id]);
+  res.json({ ok: true });
+});
+
+// ---------- Dashboard / Backup ----------
+app.get('/api/dashboard', auth, requireRole('super_admin'), async (req, res) => {
+  const c = await pool.query(`SELECT COUNT(*)::int AS n FROM users WHERE role='customer'`);
+  const s = await pool.query(`SELECT COUNT(*)::int AS n FROM users WHERE role='shopkeeper'`);
+  const t = await pool.query(
+    `SELECT COALESCE(SUM(CASE WHEN type='baki' THEN amount ELSE 0 END),0) AS b,
+            COALESCE(SUM(CASE WHEN type='joma' THEN amount ELSE 0 END),0) AS j FROM ledger`);
+  res.json({
+    total_customers: c.rows[0].n, total_shopkeepers: s.rows[0].n,
+    total_baki: Number(t.rows[0].b), total_joma: Number(t.rows[0].j),
+  });
+});
+
+// নিজের দেখার অধিকারের ডাটা এক্সপোর্ট — Drive ব্যাকআপের সার্ভার-উৎস।
+app.get('/api/backup/export', auth, async (req, res) => {
+  let users, entries;
+  if (req.user.role === 'super_admin') {
+    users = (await pool.query('SELECT * FROM users ORDER BY role, name')).rows;
+    entries = (await pool.query(
+      `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id ORDER BY l.date DESC`)).rows;
+  } else if (req.user.role === 'shopkeeper') {
+    users = (await pool.query(
+      `SELECT * FROM users WHERE id=$1 OR shopkeeper_id=$1 ORDER BY role, name`, [req.user.id])).rows;
+    entries = (await pool.query(
+      `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id
+       WHERE u.shopkeeper_id=$1 ORDER BY l.date DESC`, [req.user.id])).rows;
+  } else {
+    users = (await pool.query('SELECT * FROM users WHERE id=$1', [req.user.id])).rows;
+    entries = (await pool.query(
+      `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id
+       WHERE l.customer_id=$1 ORDER BY l.date DESC`, [req.user.id])).rows;
+  }
+  res.json({
+    app: 'hisab-ghor', owner_phone: req.user.phone, owner_role: req.user.role,
+    created_at: new Date().toISOString(),
+    users: users.map(userJson), entries: entries.map(entryJson),
+  });
+});
+
+app.post('/api/backup/import', auth, async (req, res) => {
+  const entries = Array.isArray(req.body?.entries) ? req.body.entries : [];
+  let imported = 0, skipped = 0;
+  for (const e of entries) {
+    const cid = e.customer_id;
+    if (!cid || !(await customerVisibleTo(req.user, cid))) { skipped++; continue; }
+    if (!['baki', 'joma'].includes(e.type) || !Number(e.amount) || !/^\d{4}-\d{2}-\d{2}$/.test(String(e.date || ''))) { skipped++; continue; }
+    await pool.query(
+      `INSERT INTO ledger(customer_id,type,amount,date,note,created_by)
+       VALUES($1,$2,$3,$4,$5,$6)
+       ON CONFLICT DO NOTHING`,
+      [cid, e.type, Number(e.amount), e.date, e.note || '', req.user.id]);
+    imported++;
+  }
+  res.json({ ok: true, imported, skipped });
+});
+
+// ---------- Errors / start ----------
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(500).json({ error: 'সার্ভার ত্রুটি' });
+});
+
+initDb().then(() => {
+  app.listen(PORT, () => console.log(`হিসাব ঘর সার্ভার চলছে: http://localhost:${PORT}`));
+}).catch((e) => {
+  console.error('DB চালু হয়নি:', e.message);
+  process.exit(1);
+});
