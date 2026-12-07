@@ -22,7 +22,7 @@ class LocalDb {
     final dir = await getDatabasesPath();
     _db = await openDatabase(
       p.join(dir, 'hisab_ghor.db'),
-      version: 1,
+      version: 2,
       onCreate: (db, _) async {
         await db.execute('''
           CREATE TABLE users(id TEXT PRIMARY KEY, name TEXT, phone TEXT,
@@ -30,11 +30,24 @@ class LocalDb {
         await db.execute('''
           CREATE TABLE ledger(id TEXT PRIMARY KEY, customer_id TEXT,
             customer_name TEXT, type TEXT, amount REAL, date TEXT,
-            note TEXT, created_by TEXT, pending_sync INTEGER DEFAULT 0,
+            note TEXT, created_by TEXT, payment_method TEXT,
+            pending_sync INTEGER DEFAULT 0,
             updated_at TEXT)''');
         await db.execute('''
           CREATE TABLE queue(id INTEGER PRIMARY KEY AUTOINCREMENT,
             op TEXT, payload TEXT, created_at TEXT)''');
+        await db.execute('''
+          CREATE TABLE expenses(id TEXT PRIMARY KEY, amount REAL,
+            note TEXT, category TEXT, date TEXT, created_at TEXT)''');
+      },
+      // v1 → v2: লেজারে জমার মাধ্যমের কলাম + খরচের খাতার টেবিল।
+      onUpgrade: (db, oldVersion, _) async {
+        if (oldVersion < 2) {
+          await db.execute('ALTER TABLE ledger ADD COLUMN payment_method TEXT');
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS expenses(id TEXT PRIMARY KEY, amount REAL,
+              note TEXT, category TEXT, date TEXT, created_at TEXT)''');
+        }
       },
     );
     return _db!;
@@ -113,7 +126,8 @@ class LocalDb {
         await txn.insert('ledger', {
           'id': e.id, 'customer_id': e.customerId, 'customer_name': e.customerName,
           'type': e.type, 'amount': e.amount, 'date': e.date, 'note': e.note,
-          'created_by': e.createdBy, 'pending_sync': 0,
+          'created_by': e.createdBy, 'payment_method': e.paymentMethod,
+          'pending_sync': 0,
           'updated_at': DateTime.now().toIso8601String(),
         }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
@@ -125,9 +139,39 @@ class LocalDb {
     await d.insert('ledger', {
       'id': e.id, 'customer_id': e.customerId, 'customer_name': e.customerName,
       'type': e.type, 'amount': e.amount, 'date': e.date, 'note': e.note,
-      'created_by': e.createdBy, 'pending_sync': e.pendingSync ? 1 : 0,
+      'created_by': e.createdBy, 'payment_method': e.paymentMethod,
+      'pending_sync': e.pendingSync ? 1 : 0,
       'updated_at': DateTime.now().toIso8601String(),
     }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  /// খরচের খাতা — শুধু দোকানদারের নিজের খরচের অফলাইন ক্যাশ।
+  static Future<List<Expense>> expensesLocal() async {
+    final d = await db;
+    final rows = await d.query('expenses', orderBy: 'date DESC, rowid DESC');
+    return rows.map((m) => Expense.fromJson({
+          'id': m['id'], 'amount': m['amount'], 'note': m['note'],
+          'category': m['category'], 'date': m['date'],
+        })).toList();
+  }
+
+  static Future<void> replaceExpenses(List<Expense> items) async {
+    final d = await db;
+    await d.transaction((txn) async {
+      await txn.delete('expenses');
+      for (final e in items) {
+        await txn.insert('expenses', {
+          'id': e.id, 'amount': e.amount, 'note': e.note,
+          'category': e.category, 'date': e.date,
+          'created_at': DateTime.now().toIso8601String(),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
+
+  static Future<void> deleteExpenseLocal(String id) async {
+    final d = await db;
+    await d.delete('expenses', where: 'id = ?', whereArgs: [id]);
   }
 
   static Future<void> deleteLedgerLocal(String id) async {

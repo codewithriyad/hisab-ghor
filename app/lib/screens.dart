@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 import 'local_db.dart';
 import 'models.dart';
+import 'pdf_share.dart';
 import 'utils.dart';
 
 void snack(BuildContext c, String m) =>
@@ -266,6 +268,8 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
   final amountCtrl = TextEditingController(text: existing == null ? '' : existing.amount.toStringAsFixed(0));
   final noteCtrl = TextEditingController(text: existing?.note ?? '');
   var type = existing?.type ?? 'baki';
+  // জমার মাধ্যম — শুধু জমা দিলে দেখায়: নগদ / বিকাশ / নগদ।
+  var method = existing?.paymentMethod ?? 'cash';
   var date = existing == null ? DateTime.now() : parseIso(existing.date);
   var saved = false;
   await showDialog(
@@ -283,6 +287,23 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
                 onSelectionChanged: (s) => setS(() => type = s.first),
               ),
               const SizedBox(height: 12),
+              if (type == 'joma') ...[
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('কীভাবে জমা দিলো?', style: TextStyle(fontWeight: FontWeight.w600)),
+                ),
+                const SizedBox(height: 6),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'cash', label: Text('নগদ')),
+                    ButtonSegment(value: 'bkash', label: Text('বিকাশ')),
+                    ButtonSegment(value: 'nagad', label: Text('নগদ')),
+                  ],
+                  selected: {method},
+                  onSelectionChanged: (s) => setS(() => method = s.first),
+                ),
+                const SizedBox(height: 12),
+              ],
               TextField(
                 controller: amountCtrl,
                 keyboardType: TextInputType.number,
@@ -323,6 +344,7 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
                   'amount': amount,
                   'date': isoDate(date),
                   'note': noteCtrl.text.trim(),
+                  if (type == 'joma') 'payment_method': method,
                 };
                 try {
                   if (existing == null) {
@@ -340,6 +362,7 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
                     id: localId, customerId: customer.id, customerName: customer.name,
                     type: type, amount: amount, date: isoDate(date),
                     note: noteCtrl.text.trim(), createdBy: me.id, pendingSync: true,
+                    paymentMethod: type == 'joma' ? method : null,
                   ));
                   await LocalDb.enqueue(existing == null ? 'ledger.create' : 'ledger.update',
                       {...body, 'local_id': localId, 'id': localId});
@@ -370,6 +393,8 @@ class LedgerView extends StatefulWidget {
 class _LedgerViewState extends State<LedgerView> {
   List<LedgerEntry> _entries = [];
   bool _loading = true;
+  // মাসের ফিল্টার: 'all' মানে সব মাস; নাহলে 'yyyy-MM' চাবি।
+  String _monthFilter = 'all';
 
   @override
   void initState() {
@@ -418,6 +443,16 @@ class _LedgerViewState extends State<LedgerView> {
   @override
   Widget build(BuildContext context) {
     final totals = Totals.fromEntries(_entries);
+    // মাসের ফিল্টার — কার্ডগুলো সবসময় মোট (সব মাসের) হিসাব দেখায়,
+    // শুধু নিচের তালিকাটা ফিল্টার হয়।
+    final months = <String>{};
+    for (final e in _entries) {
+      months.add(monthKey(parseIso(e.date)));
+    }
+    final monthList = months.toList()..sort((a, b) => b.compareTo(a));
+    final visible = _monthFilter == 'all'
+        ? _entries
+        : _entries.where((e) => monthKey(parseIso(e.date)) == _monthFilter).toList();
     // যোগ করার বোতাম এখানেই থাকে — সংরক্ষণ হলে সাথে সাথে _load()
     // চলে, তাই নতুন এন্ট্রি দেখতে লগআউট-লগইন লাগে না।
     return Scaffold(
@@ -439,14 +474,65 @@ class _LedgerViewState extends State<LedgerView> {
           Expanded(child: _sumCard('বাকি আছে', totals.balance, Colors.orange)),
         ]),
       ),
+      if (monthList.length > 1)
+        SizedBox(
+          height: 40,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: ChoiceChip(
+                  label: const Text('সব মাস'),
+                  selected: _monthFilter == 'all',
+                  onSelected: (_) => setState(() => _monthFilter = 'all'),
+                ),
+              ),
+              for (final m in monthList)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text(bnMonthYear(DateTime.parse('$m-01'))),
+                    selected: _monthFilter == m,
+                    onSelected: (_) => setState(() => _monthFilter = m),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      // পুরো হিসাব PDF করে পাঠানো (WhatsApp/শেয়ার)।
+      if (_entries.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => CustomerPdfPreviewScreen(
+                      customer: widget.customer,
+                      entries: _entries,
+                      shopName: widget.me.shopName ?? widget.me.name,
+                    ),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.picture_as_pdf, size: 20),
+              label: const Text('হিসাব PDF পাঠান'),
+            ),
+          ),
+        ),
       if (_loading) const LinearProgressIndicator(),
       Expanded(
-        child: _entries.isEmpty
+        child: visible.isEmpty
             ? const Center(child: Text('কোনো এন্ট্রি নেই'))
             : ListView.builder(
-                itemCount: _entries.length,
+                itemCount: visible.length,
                 itemBuilder: (c, i) {
-                  final e = _entries[i];
+                  final e = visible[i];
                   return ListTile(
                     leading: CircleAvatar(
                       radius: 28,
@@ -455,7 +541,9 @@ class _LedgerViewState extends State<LedgerView> {
                           size: 28, color: e.isBaki ? Colors.red : Colors.green),
                     ),
                     title: Text('${e.isBaki ? 'বাকি' : 'জমা'}  ${taka(e.amount)}${e.pendingSync ? '  • সিঙ্ক বাকি' : ''}'),
-                    subtitle: Text('${bnDate(parseIso(e.date))}${e.note.isEmpty ? '' : ' — ${e.note}'}'),
+                    subtitle: Text('${bnDate(parseIso(e.date))}'
+                        '${e.paymentMethodBn.isEmpty ? '' : ' • ${e.paymentMethodBn}'}'
+                        '${e.note.isEmpty ? '' : ' — ${e.note}'}'),
                     trailing: _canEditEntry(e)
                         ? Row(mainAxisSize: MainAxisSize.min, children: [
                             IconButton(icon: const Icon(Icons.edit, size: 26), onPressed: () async {
@@ -509,7 +597,11 @@ class ShopkeeperHome extends StatefulWidget {
 class _ShopkeeperHomeState extends State<ShopkeeperHome> {
   List<AppUser> _customers = [];
   Map<String, Totals> _totals = {};
+  // সবচেয়ে পুরনো বাকির তারিখ — ৩০ দিনের বেশি হলে "পুরনো বকেয়া" চিহ্ন।
+  Map<String, DateTime?> _oldestBaki = {};
   String _q = '';
+  // সাজানো: true = বাকি বেশি যাদের তারা উপরে, false = নাম অনুযায়ী।
+  bool _sortByDue = true;
 
   @override
   void initState() {
@@ -526,11 +618,19 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
       list = await LocalDb.customersFor(widget.me);
     }
     final totals = <String, Totals>{};
+    final oldestBaki = <String, DateTime?>{};
     for (final c in list) {
       final entries = await LocalDb.ledgerFor(widget.me, customerId: c.id);
       totals[c.id] = Totals.fromEntries(entries);
+      DateTime? oldest;
+      for (final e in entries) {
+        if (!e.isBaki) continue;
+        final d = parseIso(e.date);
+        if (oldest == null || d.isBefore(oldest)) oldest = d;
+      }
+      oldestBaki[c.id] = oldest;
     }
-    if (mounted) setState(() { _customers = list; _totals = totals; });
+    if (mounted) setState(() { _customers = list; _totals = totals; _oldestBaki = oldestBaki; });
   }
 
   Future<void> _createCustomer() async {
@@ -567,18 +667,71 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
     _load();
   }
 
+  /// বাকির রিমাইন্ডার — SMS বা WhatsApp-এ তৈরি মেসেজ খুলে দেয়।
+  Future<void> _remind(BuildContext context, AppUser cust, double balance) async {
+    final shop = widget.me.shopName ?? widget.me.name;
+    final msg =
+        'আসসালামু আলাইকুম ${cust.name}, আপনার $shop দোকানে ${taka(balance)} বাকি আছে। অনুগ্রহ করে জমা দিন। — $shop';
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('বাকির রিমাইন্ডার'),
+        content: Text(msg),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('বাতিল')),
+          FilledButton(onPressed: () => Navigator.pop(c, 'sms'), child: const Text('SMS পাঠান')),
+          FilledButton(onPressed: () => Navigator.pop(c, 'wa'), child: const Text('WhatsApp')),
+        ],
+      ),
+    );
+    if (choice == null) return;
+    final phone = cust.phone.replaceAll(RegExp(r'[^0-9]'), '');
+    final encoded = Uri.encodeComponent(msg);
+    final uri = choice == 'sms'
+        ? Uri.parse('sms:$phone?body=$encoded')
+        : Uri.parse(
+            'https://wa.me/88${phone.startsWith('0') ? phone.substring(1) : phone}?text=$encoded');
+    if (!await launchUrl(uri)) {
+      if (context.mounted) snack(context, 'মেসেজ অ্যাপ খোলা যায়নি');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final filtered = _customers.where((c) =>
         _q.isEmpty || c.name.contains(_q) || c.phone.contains(_q)).toList();
+    // সাজানো: বাকি বেশি প্রথমে, নাহলে নাম অনুযায়ী।
+    if (_sortByDue) {
+      filtered.sort((a, b) =>
+          ((_totals[b.id] ?? const Totals(0, 0)).balance)
+              .compareTo((_totals[a.id] ?? const Totals(0, 0)).balance));
+    } else {
+      filtered.sort((a, b) => a.name.compareTo(b.name));
+    }
     return Scaffold(
       body: Column(children: [
         Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
           child: TextField(
             decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'কাস্টমারের নাম বা নম্বর খুঁজুন', border: OutlineInputBorder()),
             onChanged: (v) => setState(() => _q = v),
           ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: Row(children: [
+            ChoiceChip(
+              label: const Text('বাকি বেশি'),
+              selected: _sortByDue,
+              onSelected: (_) => setState(() => _sortByDue = true),
+            ),
+            const SizedBox(width: 8),
+            ChoiceChip(
+              label: const Text('নাম অনুযায়ী'),
+              selected: !_sortByDue,
+              onSelected: (_) => setState(() => _sortByDue = false),
+            ),
+          ]),
         ),
         Expanded(
           child: filtered.isEmpty
@@ -588,9 +741,28 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
                   itemBuilder: (c, i) {
                     final cust = filtered[i];
                     final t = _totals[cust.id] ?? const Totals(0, 0);
+                    // পুরনো বকেয়া: বাকি আছে আর সবচেয়ে পুরনো বাকি ৩০ দিনের বেশি আগের।
+                    final oldest = _oldestBaki[cust.id];
+                    final oldDays = oldest == null
+                        ? 0
+                        : DateTime.now().difference(oldest).inDays;
+                    final isOldDue = t.balance > 0 && oldDays > 30;
                     return ListTile(
                       leading: CircleAvatar(radius: 28, child: Text(cust.name.isEmpty ? '?' : cust.name.characters.first, style: const TextStyle(fontSize: 20))),
-                      title: Text(cust.name),
+                      title: Row(children: [
+                        Flexible(child: Text(cust.name, overflow: TextOverflow.ellipsis)),
+                        if (isOldDue) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                                color: Colors.red.shade100,
+                                borderRadius: BorderRadius.circular(8)),
+                            child: Text('${bn('$oldDays')} দিনের বকেয়া',
+                                style: TextStyle(color: Colors.red.shade800, fontSize: 11, fontWeight: FontWeight.bold)),
+                          ),
+                        ],
+                      ]),
                       subtitle: Text(bn(cust.phone)),
                       trailing: Text('বাকি ${taka(t.balance)}',
                           style: TextStyle(color: t.balance > 0 ? Colors.red : Colors.green, fontWeight: FontWeight.bold)),
@@ -598,7 +770,18 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
                         context,
                         MaterialPageRoute(
                           builder: (_) => Scaffold(
-                            appBar: AppBar(title: Text(cust.name)),
+                            appBar: AppBar(
+                              title: Text(cust.name),
+                              actions: [
+                                if (t.balance > 0)
+                                  IconButton(
+                                    iconSize: 28,
+                                    icon: const Icon(Icons.message),
+                                    tooltip: 'বাকির রিমাইন্ডার পাঠান',
+                                    onPressed: () => _remind(context, cust, t.balance),
+                                  ),
+                              ],
+                            ),
                             // যোগ করার বোতাম LedgerView-এর ভিতরেই আছে।
                             body: LedgerView(api: widget.api, me: widget.me, customer: cust),
                           ),

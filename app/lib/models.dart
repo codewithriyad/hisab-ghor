@@ -59,6 +59,7 @@ class LedgerEntry {
   final String note;
   final String? createdBy;
   final bool pendingSync; // সার্ভারে এখনো যায়নি
+  final String? paymentMethod; // জমার মাধ্যম: cash | bkash | nagad (বাকিতে null)
 
   const LedgerEntry({
     required this.id,
@@ -70,9 +71,18 @@ class LedgerEntry {
     required this.note,
     this.createdBy,
     this.pendingSync = false,
+    this.paymentMethod,
   });
 
   bool get isBaki => type == 'baki';
+
+  /// জমার মাধ্যম বাংলায়: নগদ / বিকাশ / নগদ।
+  String get paymentMethodBn => switch (paymentMethod) {
+        'cash' => 'নগদ',
+        'bkash' => 'বিকাশ',
+        'nagad' => 'নগদ',
+        _ => '',
+      };
 
   factory LedgerEntry.fromJson(Map<String, dynamic> j) => LedgerEntry(
         id: '${j['id']}',
@@ -84,6 +94,7 @@ class LedgerEntry {
         note: '${j['note'] ?? ''}',
         createdBy: j['created_by']?.toString(),
         pendingSync: j['pending_sync'] == 1 || j['pending_sync'] == true,
+        paymentMethod: j['payment_method']?.toString(),
       );
 
   Map<String, dynamic> toJson() => {
@@ -95,9 +106,10 @@ class LedgerEntry {
         'date': date,
         'note': note,
         'created_by': createdBy,
+        'payment_method': paymentMethod,
       };
 
-  LedgerEntry copyWith({bool? pendingSync, String? id}) => LedgerEntry(
+  LedgerEntry copyWith({bool? pendingSync, String? id, String? paymentMethod}) => LedgerEntry(
         id: id ?? this.id,
         customerId: customerId,
         customerName: customerName,
@@ -107,7 +119,41 @@ class LedgerEntry {
         note: note,
         createdBy: createdBy,
         pendingSync: pendingSync ?? this.pendingSync,
+        paymentMethod: paymentMethod ?? this.paymentMethod,
       );
+}
+
+/// দোকানের খরচের খাতার এন্ট্রি (দোকানদারের নিজের খরচ)।
+class Expense {
+  final String id;
+  final double amount;
+  final String note;
+  final String category; // ভাড়া | বিদ্যুৎ | মালামাল | যাতায়াত | অন্যান্য
+  final String date; // yyyy-MM-dd
+
+  const Expense({
+    required this.id,
+    required this.amount,
+    required this.note,
+    required this.category,
+    required this.date,
+  });
+
+  factory Expense.fromJson(Map<String, dynamic> j) => Expense(
+        id: '${j['id']}',
+        amount: (j['amount'] as num?)?.toDouble() ?? 0,
+        note: '${j['note'] ?? ''}',
+        category: '${j['category'] ?? 'অন্যান্য'}',
+        date: '${j['date']}',
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'amount': amount,
+        'note': note,
+        'category': category,
+        'date': date,
+      };
 }
 
 class Totals {

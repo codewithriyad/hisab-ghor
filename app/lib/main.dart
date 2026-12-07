@@ -1,9 +1,12 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 import 'api.dart';
 import 'backup_scheduler.dart';
+import 'expense_screen.dart';
 import 'models.dart';
+import 'report_screen.dart';
 import 'screens.dart';
 import 'settings_screen.dart';
 import 'update_check.dart';
@@ -16,6 +19,8 @@ void main() async {
     try {
       await Workmanager().initialize(backupCallbackDispatcher);
       await BackupScheduler.scheduleDaily(enabled: true);
+      // নতুন এন্ট্রির নোটিফিকেশন চেক (প্রতি ১৫ মিনিট)।
+      await BackupScheduler.scheduleNotify(enabled: true);
     } catch (_) {}
   }
   runApp(const HisabGhorApp());
@@ -32,6 +37,8 @@ class _HisabGhorAppState extends State<HisabGhorApp> {
   AppUser? me;
   bool _loading = true;
   String _syncMsg = '';
+  // ডার্ক মোড — Settings থেকে বদলানো যায়, SharedPreferences-এ থাকে।
+  bool _dark = false;
 
   @override
   void initState() {
@@ -41,7 +48,15 @@ class _HisabGhorAppState extends State<HisabGhorApp> {
 
   Future<void> _init() async {
     await api.load();
+    final p = await SharedPreferences.getInstance();
+    _dark = p.getBool('dark_mode') ?? false;
     setState(() => _loading = false);
+  }
+
+  Future<void> _setDark(bool v) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool('dark_mode', v);
+    setState(() => _dark = v);
   }
 
   Future<void> _onLoggedIn(AppUser user) async {
@@ -93,11 +108,44 @@ class _HisabGhorAppState extends State<HisabGhorApp> {
           elevation: 2,
         ),
       ),
+      // ডার্ক মোড — একই প্যালেটের গাঢ় সংস্করণ (Settings থেকে চালু করা যায়)।
+      darkTheme: ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: const Color(0xFF0F1B17),
+        colorScheme: const ColorScheme.dark(
+          primary: Color(0xFFC9A227),
+          secondary: Color(0xFFC9A227),
+          tertiary: Color(0xFF2DD4BF),
+          surface: Color(0xFF1B2A25),
+          onPrimary: Color(0xFF12211D),
+          onSurface: Color(0xFFF7F3EA),
+        ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Color(0xFF0B1512),
+          foregroundColor: Color(0xFFF7F3EA),
+          centerTitle: false,
+        ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFFC9A227),
+            foregroundColor: const Color(0xFF12211D),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+          ),
+        ),
+        cardTheme: CardThemeData(
+          color: const Color(0xFF1B2A25),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          elevation: 2,
+        ),
+      ),
+      themeMode: _dark ? ThemeMode.dark : ThemeMode.light,
       home: _loading
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : me == null
               ? LoginScreen(api: api, onLoggedIn: _onLoggedIn)
-              : HomeScreen(api: api, me: me!, syncMsg: _syncMsg, onLogout: _logout, onSynced: (m) => setState(() => _syncMsg = m)),
+              : HomeScreen(api: api, me: me!, syncMsg: _syncMsg, onLogout: _logout, onSynced: (m) => setState(() => _syncMsg = m), darkMode: _dark, onDarkModeChanged: _setDark),
     );
   }
 }
@@ -154,7 +202,9 @@ class HomeScreen extends StatefulWidget {
   final String syncMsg;
   final VoidCallback onLogout;
   final ValueChanged<String> onSynced;
-  const HomeScreen({super.key, required this.api, required this.me, required this.syncMsg, required this.onLogout, required this.onSynced});
+  final bool darkMode;
+  final ValueChanged<bool> onDarkModeChanged;
+  const HomeScreen({super.key, required this.api, required this.me, required this.syncMsg, required this.onLogout, required this.onSynced, required this.darkMode, required this.onDarkModeChanged});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -200,6 +250,26 @@ class _HomeScreenState extends State<HomeScreen> {
           if (!me.isOwner)
             IconButton(
               iconSize: 30,
+              icon: const Icon(Icons.bar_chart),
+              tooltip: 'মাসিক রিপোর্ট',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => ReportScreen(api: api, me: me)),
+              ),
+            ),
+          if (me.isShopkeeper)
+            IconButton(
+              iconSize: 30,
+              icon: const Icon(Icons.receipt_long),
+              tooltip: 'খরচের খাতা',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => ExpenseScreen(api: api, me: me)),
+              ),
+            ),
+          if (!me.isOwner)
+            IconButton(
+              iconSize: 30,
               icon: const Icon(Icons.sync),
               tooltip: 'সার্ভার থেকে সিঙ্ক',
               onPressed: () async {
@@ -217,7 +287,7 @@ class _HomeScreenState extends State<HomeScreen> {
               tooltip: 'সেটিংস ও ব্যাকআপ',
               onPressed: () => Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => SettingsScreen(api: api, me: me)),
+                MaterialPageRoute(builder: (_) => SettingsScreen(api: api, me: me, darkMode: widget.darkMode, onDarkModeChanged: widget.onDarkModeChanged)),
               ),
             ),
           IconButton(iconSize: 30, icon: const Icon(Icons.logout), tooltip: 'লগআউট', onPressed: onLogout),

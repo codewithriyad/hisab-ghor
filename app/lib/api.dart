@@ -173,6 +173,21 @@ class ApiClient {
     await _req('DELETE', '/ledger/$id');
   }
 
+  /// খরচের খাতা (শুধু দোকানদার/মালিক)।
+  Future<List<Expense>> listExpenses() async {
+    final res = await _req('GET', '/expenses');
+    return (res['expenses'] as List).map((e) => Expense.fromJson(e)).toList();
+  }
+
+  Future<Expense> createExpense(Map<String, dynamic> body) async {
+    final res = await _req('POST', '/expenses', body);
+    return Expense.fromJson(res['expense']);
+  }
+
+  Future<void> deleteExpense(String id) async {
+    await _req('DELETE', '/expenses/$id');
+  }
+
   Future<Map<String, dynamic>> dashboard() async {
     return _req('GET', '/dashboard');
   }

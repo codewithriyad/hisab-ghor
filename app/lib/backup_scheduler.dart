@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
+import 'notify_service.dart';
 
 /// প্রতিদিন রাত ১২টা (০০:০০, Asia/Dhaka) অটো-ব্যাকআপ।
 /// WorkManager-এর periodic task দিনে একবার চলে; আসল ০০:০০ সময়টি
@@ -15,10 +16,16 @@ import 'package:workmanager/workmanager.dart';
 const String backupTaskName = 'hisab-ghor-daily-backup';
 const String backupTaskUnique = 'hisab-ghor-daily-backup-00-00';
 
+/// নতুন এন্ট্রির নোটিফিকেশন চেক — প্রতি ১৫ মিনিটে (WorkManager-এর সর্বনিম্ন)।
+const String notifyTaskName = 'hisab-ghor-notify-check';
+const String notifyTaskUnique = 'hisab-ghor-notify-check-15m';
+
 @pragma('vm:entry-point')
 void backupCallbackDispatcher() {
   Workmanager().executeTask((task, inputData) async {
     try {
+      // নতুন এন্ট্রির নোটিফিকেশন চেক (শুধু দোকানদার, Settings থেকে বন্ধ করা যায়)।
+      if (task == notifyTaskName) return await checkNewEntries();
       if (task != backupTaskName) return true;
       final prefs = await SharedPreferences.getInstance();
       final dir = await getApplicationDocumentsDirectory();
@@ -72,5 +79,22 @@ class BackupScheduler {
     var next = DateTime.utc(nowDhaka.year, nowDhaka.month, nowDhaka.day, 18, 0); // 00:00 Dhaka = 18:00 UTC
     if (!next.isAfter(nowUtc)) next = next.add(const Duration(days: 1));
     return next.difference(nowUtc);
+  }
+
+  /// নতুন এন্ট্রির নোটিফিকেশন চেক চালু/বন্ধ (প্রতি ১৫ মিনিট, শুধু নেট থাকলে)।
+  /// সেটিংসে বন্ধ থাকলেও টাস্কটি চলে, তবে ভিতরে চেক করে চুপ থাকে।
+  static Future<void> scheduleNotify({required bool enabled}) async {
+    if (!Platform.isAndroid && !Platform.isIOS) return;
+    if (!enabled) {
+      await Workmanager().cancelByUniqueName(notifyTaskUnique);
+      return;
+    }
+    await Workmanager().registerPeriodicTask(
+      notifyTaskUnique,
+      notifyTaskName,
+      frequency: const Duration(minutes: 15),
+      constraints: Constraints(networkType: NetworkType.connected),
+      existingWorkPolicy: ExistingPeriodicWorkPolicy.replace,
+    );
   }
 }

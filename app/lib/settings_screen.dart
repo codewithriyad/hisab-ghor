@@ -9,6 +9,7 @@ import 'backup_scheduler.dart';
 import 'drive_backup.dart';
 import 'local_db.dart';
 import 'models.dart';
+import 'notify_service.dart';
 import 'utils.dart';
 
 /// সেটিংস: সার্ভার URL, অটো-ব্যাকআপ (রাত ১২টা), Google Drive ব্যাকআপ,
@@ -16,7 +17,9 @@ import 'utils.dart';
 class SettingsScreen extends StatefulWidget {
   final ApiClient api;
   final AppUser me;
-  const SettingsScreen({super.key, required this.api, required this.me});
+  final bool darkMode;
+  final ValueChanged<bool> onDarkModeChanged;
+  const SettingsScreen({super.key, required this.api, required this.me, required this.darkMode, required this.onDarkModeChanged});
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
@@ -32,6 +35,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _queued = false;
   String _driveMsg = '';
   bool _busy = false;
+  // নতুন এন্ট্রির নোটিফিকেশন (শুধু দোকানদার) — ডিফল্ট চালু।
+  bool _notifyEnabled = true;
 
   @override
   void initState() {
@@ -50,6 +55,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       setState(() {
         _backupTime = p.getString('backup_time') ?? '00:00';
         _autoBackup = p.getBool('auto_backup') ?? true;
+        _notifyEnabled = p.getBool('notify_enabled') ?? true;
       });
     }
   }
@@ -228,6 +234,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
           'সার্ভার এখনো না বসালে ডিফল্ট URL কাজ করবে না — তখন অ্যাপ অফলাইন মোডে চলবে। '
           'সার্ভার বসানোর ধাপ server/README.md-তে আছে।',
           style: TextStyle(fontSize: 12, color: Colors.grey)),
+        const Divider(height: 32),
+        const Text('দেখতে কেমন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        SwitchListTile(
+          title: const Text('ডার্ক মোড'),
+          subtitle: const Text('রাতে চোখে আরাম — গাঢ় পর্দা'),
+          value: widget.darkMode,
+          onChanged: (v) async {
+            widget.onDarkModeChanged(v);
+            setState(() {});
+          },
+        ),
+        if (widget.me.isShopkeeper) ...[
+          const Divider(height: 32),
+          const Text('নোটিফিকেশন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          SwitchListTile(
+            title: const Text('নতুন এন্ট্রির জানান'),
+            subtitle: const Text('কাস্টমার নতুন বাকি/জমা দিলে ফোনে জানান আসবে (প্রতি ১৫ মিনিটে যাচাই হয়)'),
+            value: _notifyEnabled,
+            onChanged: (v) async {
+              final p = await SharedPreferences.getInstance();
+              await p.setBool('notify_enabled', v);
+              if (v) {
+                await NotifyService.requestPermission();
+                await BackupScheduler.scheduleNotify(enabled: true);
+              } else {
+                await BackupScheduler.scheduleNotify(enabled: false);
+              }
+              setState(() => _notifyEnabled = v);
+            },
+          ),
+        ],
         const Divider(height: 32),
         const Text('ব্যাকআপের মালিকানা — ভালো করে পড়ুন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         const SizedBox(height: 8),

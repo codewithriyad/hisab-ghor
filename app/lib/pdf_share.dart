@@ -1,0 +1,184 @@
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:image/image.dart' as img;
+import 'package:path_provider/path_provider.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:share_plus/share_plus.dart';
+import 'models.dart';
+import 'printable_views.dart';
+
+/// হিসাব PDF — উইজেটের ছবি তুলে PDF বানানো হয়।
+/// (PDF প্যাকেজের টেক্সটে বাংলা যুক্তাক্ষর ভেঙে যায় বলে সরাসরি
+/// টেক্সট দিয়ে PDF বানানো হয় না — Flutter-এর টেক্সট ইঞ্জিন
+/// বাংলা ঠিকভাবে সাজায়, তাই ছবি তোলাই সঠিক পথ।)
+
+/// উইজেটটিকে পর্দার বাইরে (অফ-স্ক্রিন) এঁকে পুরো ছবি তোলো।
+/// স্ক্রল ভিউয়ের ভেতরের দৃশ্যমান অংশ নয় — পুরো লম্বা হিসাবটাই আসে।
+Future<Uint8List> captureWidgetPng(BuildContext context, Widget content,
+    {double width = 560}) async {
+  final key = GlobalKey();
+  late OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (_) => Positioned(
+      left: -10000,
+      top: 0,
+      width: width,
+      child: RepaintBoundary(
+        key: key,
+        child: Material(color: Colors.white, child: content),
+      ),
+    ),
+  );
+  Overlay.of(context).insert(entry);
+  // এক ফ্রেম আঁকা হতে দাও, তারপর ছবি তোলো।
+  await Future.delayed(const Duration(milliseconds: 200));
+  try {
+    final boundary =
+        key.currentContext!.findRenderObject() as RenderRepaintBoundary;
+    final image = await boundary.toImage(pixelRatio: 2.0);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    return data!.buffer.asUint8List();
+  } finally {
+    entry.remove();
+  }
+}
+
+/// লম্বা PNG-কে A4 অনুপাতের পাতায় কেটে PDF বানাও।
+Future<File> pngToPdf(Uint8List png, String fileName) async {
+  final decoded = img.decodePng(png)!;
+  final pageH = (decoded.width * 1.4142).round(); // A4 অনুপাত
+  final doc = pw.Document();
+  var y = 0;
+  while (y < decoded.height) {
+    final h = min(pageH, decoded.height - y);
+    final slice =
+        img.copyCrop(decoded, x: 0, y: y, width: decoded.width, height: h);
+    final sliceBytes = Uint8List.fromList(img.encodePng(slice));
+    final isShortLast = y + h >= decoded.height && h < pageH;
+    doc.addPage(pw.Page(
+      pageFormat: PdfPageFormat.a4,
+      margin: pw.EdgeInsets.zero,
+      build: (ctx) => isShortLast
+          ? pw.Align(
+              alignment: pw.Alignment.topCenter,
+              child: pw.Image(pw.MemoryImage(sliceBytes), fit: pw.BoxFit.fitWidth))
+          : pw.Image(pw.MemoryImage(sliceBytes), fit: pw.BoxFit.fill),
+    ));
+    y += h;
+  }
+  final dir = await getTemporaryDirectory();
+  final file = File('${dir.path}/$fileName');
+  await file.writeAsBytes(await doc.save());
+  return file;
+}
+
+/// উইজেটের ছবি তুলে PDF বানিয়ে শেয়ার করো।
+Future<void> shareWidgetAsPdf({
+  required BuildContext context,
+  required Widget content,
+  required String fileName,
+  required String shareText,
+  required String subject,
+}) async {
+  final png = await captureWidgetPng(context, content);
+  final file = await pngToPdf(png, fileName);
+  await SharePlus.instance.share(ShareParams(
+    files: [XFile(file.path)],
+    text: shareText,
+    subject: subject,
+  ));
+}
+
+/// এক কাস্টমারের হিসাব — প্রিভিউ দেখে PDF শেয়ার করার পর্দা।
+class CustomerPdfPreviewScreen extends StatelessWidget {
+  final AppUser customer;
+  final List<LedgerEntry> entries;
+  final String shopName;
+  const CustomerPdfPreviewScreen(
+      {super.key, required this.customer, required this.entries, required this.shopName});
+
+  @override
+  Widget build(BuildContext context) {
+    final view = LedgerPdfView(customer: customer, entries: entries, shopName: shopName);
+    return Scaffold(
+      appBar: AppBar(title: const Text('হিসাবের PDF')),
+      body: SingleChildScrollView(child: view),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: FilledButton.icon(
+            onPressed: () async {
+              try {
+                await shareWidgetAsPdf(
+                  context: context,
+                  content: view,
+                  fileName: 'hisab-${customer.phone}.pdf',
+                  shareText: '${customer.name}-এর হিসাব — $shopName',
+                  subject: 'হিসাব ঘর — ${customer.name}',
+                );
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('PDF বানানো যায়নি: $e')));
+                }
+              }
+            },
+            icon: const Icon(Icons.share),
+            label: const Text('PDF শেয়ার করুন'),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// মাসিক রিপোর্ট — প্রিভিউ দেখে PDF শেয়ার করার পর্দা।
+class MonthlyPdfPreviewScreen extends StatelessWidget {
+  final DateTime month;
+  final List<LedgerEntry> entries;
+  final String shopName;
+  final String ownerName;
+  const MonthlyPdfPreviewScreen(
+      {super.key, required this.month, required this.entries, required this.shopName, required this.ownerName});
+
+  @override
+  Widget build(BuildContext context) {
+    final view = MonthlyPdfView(
+        month: month, entries: entries, shopName: shopName, ownerName: ownerName);
+    return Scaffold(
+      appBar: AppBar(title: const Text('মাসিক রিপোর্টের PDF')),
+      body: SingleChildScrollView(child: view),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: FilledButton.icon(
+            onPressed: () async {
+              try {
+                await shareWidgetAsPdf(
+                  context: context,
+                  content: view,
+                  fileName:
+                      'hisab-report-${month.year}-${month.month.toString().padLeft(2, '0')}.pdf',
+                  shareText: 'মাসিক রিপোর্ট — $shopName',
+                  subject: 'হিসাব ঘর — মাসিক রিপোর্ট',
+                );
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('PDF বানানো যায়নি: $e')));
+                }
+              }
+            },
+            icon: const Icon(Icons.share),
+            label: const Text('PDF শেয়ার করুন'),
+          ),
+        ),
+      ),
+    );
+  }
+}

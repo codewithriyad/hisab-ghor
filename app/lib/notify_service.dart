@@ -1,0 +1,93 @@
+import 'dart:convert';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'api.dart';
+import 'models.dart';
+import 'utils.dart';
+
+/// নতুন এন্ট্রির নোটিফিকেশন (শুধু দোকানদারের জন্য)।
+/// WorkManager প্রতি ১৫ মিনিটে সার্ভার দেখে — কাস্টমার নতুন
+/// বাকি/জমা দিলে ফোনে জানান আসে। Firebase লাগে না।
+class NotifyService {
+  static final _plugin = FlutterLocalNotificationsPlugin();
+  static bool _ready = false;
+
+  static Future<void> init() async {
+    if (_ready) return;
+    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+    await _plugin.initialize(
+        settings: const InitializationSettings(android: android));
+    _ready = true;
+  }
+
+  /// Android 13+ — প্রথমবার নোটিফিকেশনের অনুমতি চায়।
+  static Future<bool> requestPermission() async {
+    final a = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    return await a?.requestNotificationsPermission() ?? true;
+  }
+
+  static Future<void> showNewEntries(
+      List<LedgerEntry> fresh, String shopName) async {
+    await init();
+    final byCustomer = <String, List<LedgerEntry>>{};
+    for (final e in fresh) {
+      byCustomer.putIfAbsent(e.customerName, () => []).add(e);
+    }
+    final lines = byCustomer.entries.map((kv) {
+      final b = kv.value.where((e) => e.isBaki).fold(0.0, (s, e) => s + e.amount);
+      final j = kv.value.where((e) => !e.isBaki).fold(0.0, (s, e) => s + e.amount);
+      final parts = <String>[];
+      if (b > 0) parts.add('${taka(b)} বাকি');
+      if (j > 0) parts.add('${taka(j)} জমা');
+      return '${kv.key}: ${parts.join(', ')}';
+    }).join('\n');
+    await _plugin.show(
+      id: 1001,
+      title: 'হিসাব ঘর — নতুন এন্ট্রি',
+      body: lines,
+      notificationDetails: const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'hisab-ghor-entries',
+          'নতুন এন্ট্রি',
+          channelDescription: 'কাস্টমার নতুন বাকি/জমা দিলে জানান',
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+      ),
+    );
+  }
+}
+
+/// ব্যাকগ্রাউন্ড চেক — WorkManager ডিসপ্যাচার থেকে ডাকা হয়।
+/// নতুন এন্ট্রি থাকলে নোটিফিকেশন দেখায়, না থাকলে চুপ থাকে।
+Future<bool> checkNewEntries() async {
+  try {
+    final p = await SharedPreferences.getInstance();
+    // ডিফল্ট চালু — শুধু Settings থেকে স্পষ্টভাবে বন্ধ করলেই থামে।
+    if (p.getBool('notify_enabled') == false) return true;
+    final meJson = p.getString('me_json');
+    if (meJson == null) return true;
+    final me = AppUser.fromJson(jsonDecode(meJson));
+    if (!me.isShopkeeper) return true; // শুধু দোকানদারের ফোনে জানান
+    final api = ApiClient();
+    await api.load();
+    if (api.token == null) return true;
+    final entries = await api.listLedger();
+    final seen = (p.getStringList('notify_seen_ids') ?? []).toSet();
+    final fresh = entries
+        .where((e) => !seen.contains(e.id) && e.createdBy != me.id)
+        .toList();
+    if (fresh.isNotEmpty) {
+      await NotifyService.showNewEntries(fresh, me.shopName ?? me.name);
+    }
+    // দেখা id-গুলো সংরক্ষণ করো (শেষ ৫০০টি), যাতে একই এন্ট্রিতে
+    // বারবার নোটিফিকেশন না আসে।
+    final ids = entries.map((e) => e.id).toList();
+    await p.setStringList(
+        'notify_seen_ids', ids.length > 500 ? ids.sublist(ids.length - 500) : ids);
+    return true;
+  } catch (_) {
+    return true; // ব্যাকগ্রাউন্ড চেক ফেইল করলে অ্যাপের কিছু ভাঙে না
+  }
+}

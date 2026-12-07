@@ -34,6 +34,18 @@ String isoDate(DateTime d) =>
 
 DateTime parseIso(String s) => DateTime.tryParse(s) ?? DateTime.now();
 
+const _bnMonths = [
+  'জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন',
+  'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর',
+];
+
+/// মাসের নাম বাংলায়: "ডিসেম্বর ২০২৫"।
+String bnMonthYear(DateTime d) => '${_bnMonths[d.month - 1]} ${bn('${d.year}')}';
+
+/// "yyyy-MM" আকারের মাস-চাবি।
+String monthKey(DateTime d) =>
+    '${d.year}-${d.month.toString().padLeft(2, '0')}';
+
 /// ব্যাকআপের মালিকানা (Scope) — কে কী ব্যাকআপ করতে/রিস্টোর করতে পারবে।
 /// এই নিয়ম সার্ভারেও (role check) আর অ্যাপেও (ফিল্টার) একইভাবে চলে।
 /// - কাস্টমার: শুধু নিজের লেজার
