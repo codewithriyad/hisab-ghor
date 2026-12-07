@@ -418,7 +418,17 @@ class _LedgerViewState extends State<LedgerView> {
   @override
   Widget build(BuildContext context) {
     final totals = Totals.fromEntries(_entries);
-    return Column(children: [
+    // যোগ করার বোতাম এখানেই থাকে — সংরক্ষণ হলে সাথে সাথে _load()
+    // চলে, তাই নতুন এন্ট্রি দেখতে লগআউট-লগইন লাগে না।
+    return Scaffold(
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () async {
+          if (await showEntryDialog(context, widget.api, widget.me, widget.customer)) _load();
+        },
+        icon: const Icon(Icons.add),
+        label: const Text('বাকি / জমা যোগ করুন'),
+      ),
+      body: Column(children: [
       Padding(
         padding: const EdgeInsets.all(16),
         child: Row(children: [
@@ -458,7 +468,8 @@ class _LedgerViewState extends State<LedgerView> {
                 },
               ),
       ),
-    ]);
+      ]),
+    );
   }
 
   Widget _sumCard(String label, double amount, Color color) => Container(
@@ -480,17 +491,8 @@ class CustomerHome extends StatelessWidget {
   const CustomerHome({super.key, required this.api, required this.me});
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: LedgerView(api: api, me: me, customer: me),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () async {
-          // কাস্টমার নিজের লেজারে এন্ট্রি যোগ করতে পারে; দোকানদারও পরে দেখবে।
-          await showEntryDialog(context, api, me, me);
-        },
-        icon: const Icon(Icons.add),
-        label: const Text('বাকি / জমা যোগ করুন'),
-      ),
-    );
+    // যোগ করার বোতাম LedgerView-এর ভিতরেই আছে (সংরক্ষণের পর সাথে সাথে রিফ্রেশ হয়)।
+    return LedgerView(api: api, me: me, customer: me);
   }
 }
 
@@ -597,14 +599,8 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
                         MaterialPageRoute(
                           builder: (_) => Scaffold(
                             appBar: AppBar(title: Text(cust.name)),
+                            // যোগ করার বোতাম LedgerView-এর ভিতরেই আছে।
                             body: LedgerView(api: widget.api, me: widget.me, customer: cust),
-                            floatingActionButton: FloatingActionButton.extended(
-                              onPressed: () async {
-                                await showEntryDialog(context, widget.api, widget.me, cust);
-                              },
-                              icon: const Icon(Icons.add),
-                              label: const Text('বাকি / জমা যোগ করুন'),
-                            ),
                           ),
                         ),
                       ).then((_) => _load()),
