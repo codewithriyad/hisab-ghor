@@ -35,32 +35,51 @@ jobs:
       - name: Pub get
         working-directory: app
         run: flutter pub get
-      # workmanager_android 0.9.3 only applies the Kotlin plugin when AGP < 9,
-      # so with AGP 9 its Kotlin sources never compile and the build fails with
-      # "cannot find symbol WorkmanagerPlugin". Force the plugin on, and align
-      # its Java/Kotlin JVM targets to 17 (its Java 1.8 vs Kotlin 17 mismatch
-      # otherwise fails the build: "Inconsistent JVM Target Compatibility").
+      # workmanager_android only applies the Kotlin plugin when AGP < 9, so
+      # with AGP 9 its Kotlin sources never compile ("cannot find symbol
+      # WorkmanagerPlugin"); and its Java 1.8 vs Kotlin 17 targets mismatch
+      # ("Inconsistent JVM Target Compatibility"). Patch the exact version
+      # from pubspec.lock with regex (works on 0.8.x / 0.9.x alike).
       - name: Patch workmanager Kotlin plugin
+        working-directory: app
         run: |
           python3 <<'EOF'
-          import glob, os
-          p = glob.glob(os.path.join(os.environ['HOME'], '.pub-cache/hosted/pub.dev/workmanager_android-*/android/build.gradle'))[0]
+          import os, re
+          lock = open('pubspec.lock').read()
+          m = re.search(r'workmanager_android:\n(?:.*\n)*?    version: "([^"]+)"', lock)
+          assert m, 'workmanager_android version not found in pubspec.lock'
+          ver = m.group(1)
+          p = os.path.join(os.environ['HOME'], '.pub-cache/hosted/pub.dev',
+                           'workmanager_android-' + ver, 'android/build.gradle')
+          assert os.path.isfile(p), 'workmanager build.gradle not found: ' + p
+          print('patching workmanager_android', ver, 'at', p)
           s = open(p).read()
-          old = """if (agpMajor < 9) {
-              apply plugin: 'kotlin-android'
-          }"""
-          assert old in s, 'workmanager patch pattern not found'
-          s = s.replace(old, "apply plugin: 'kotlin-android'")
-          s = s.replace('sourceCompatibility JavaVersion.VERSION_1_8', 'sourceCompatibility JavaVersion.VERSION_17')
-          s = s.replace('targetCompatibility JavaVersion.VERSION_1_8', 'targetCompatibility JavaVersion.VERSION_17')
-          old_co = """    compileOptions {
-              sourceCompatibility JavaVersion.VERSION_17
-              targetCompatibility JavaVersion.VERSION_17
-          }"""
-          assert old_co in s, 'workmanager compileOptions pattern not found'
-          s = s.replace(old_co, old_co + "\n\n    kotlinOptions {\n        jvmTarget = \"17\"\n    }")
+          # 1. Force the Kotlin plugin on (0.9.x only applies it when AGP < 9).
+          s2 = re.sub(r"if \(agpMajor < 9\) \{\s*apply plugin: 'kotlin-android'\s*\}",
+                      "apply plugin: 'kotlin-android'", s)
+          if "apply plugin: 'kotlin-android'" not in s2:
+              s2 = s2.replace("apply plugin: 'com.android.library'",
+                              "apply plugin: 'com.android.library'\napply plugin: 'kotlin-android'", 1)
+          assert "apply plugin: 'kotlin-android'" in s2, 'kotlin-android apply missing after patch'
+          s = s2
+          # 2. Java 1.8 -> 17 everywhere (compileOptions).
+          n = len(re.findall(r'JavaVersion\.VERSION_1_8', s))
+          s = re.sub(r'JavaVersion\.VERSION_1_8', 'JavaVersion.VERSION_17', s)
+          print('java 1.8 -> 17 replacements:', n)
+          # 3. Kotlin jvmTarget 1.8 -> 17 everywhere it is set.
+          n2 = len(re.findall(r'jvmTarget\s*=\s*"1\.8"', s))
+          s = re.sub(r'jvmTarget\s*=\s*"1\.8"', 'jvmTarget = "17"', s)
+          print('jvmTarget 1.8 -> 17 replacements:', n2)
+          # 4. Ensure an android-level kotlinOptions jvmTarget 17 exists.
+          if 'jvmTarget = "17"' not in s:
+              s = re.sub(r'(compileOptions \{[^}]*\})', r'\1\n\n    kotlinOptions {\n        jvmTarget = "17"\n    }', s, count=1)
+          assert 'jvmTarget = "17"' in s, 'no jvmTarget 17 after patch'
+          assert 'VERSION_1_8' not in s, 'VERSION_1_8 still present after patch'
           open(p, 'w').write(s)
-          print('patched', p)
+          print('patched OK')
+          for line in s.splitlines():
+              if 'VERSION_17' in line or 'jvmTarget' in line or 'kotlin-android' in line:
+                  print('  ', line.strip())
           EOF
       - name: Analyze
         working-directory: app
