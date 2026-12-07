@@ -18,12 +18,8 @@ jobs:
         with:
           flutter-version: "3.50.2"
           channel: stable
-      # Binary assets (Gradle wrapper jar, launcher PNGs) are not stored
-      # in the repo; restore them here from the text SVG icon.
-      - name: Restore Gradle wrapper jar
-        run: |
-          curl -fsSL -o app/android/gradle/wrapper/gradle-wrapper.jar https://raw.githubusercontent.com/flutter/flutter/3.50.2/packages/flutter_tools/templates/app/android.tmpl/gradle/wrapper/gradle-wrapper.jar
-          ls -lh app/android/gradle/wrapper/gradle-wrapper.jar
+      # Launcher PNGs are not stored in the repo; generate them here
+      # from the text SVG icon. The Gradle wrapper jar IS in the repo.
       - name: Generate launcher icons from SVG
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq librsvg2-bin > /dev/null
