@@ -43,8 +43,8 @@ jobs:
       - name: Patch workmanager Kotlin plugin
         run: |
           python3 <<'EOF'
-          import glob
-          p = glob.glob('$HOME/.pub-cache/hosted/pub.dev/workmanager_android-*/android/build.gradle')[0]
+          import glob, os
+          p = glob.glob(os.path.join(os.environ['HOME'], '.pub-cache/hosted/pub.dev/workmanager_android-*/android/build.gradle'))[0]
           s = open(p).read()
           old = """if (agpMajor < 9) {
               apply plugin: 'kotlin-android'
