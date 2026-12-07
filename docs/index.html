@@ -14,6 +14,13 @@
 body{background:var(--cream);color:var(--ink);font-family:'Hind Siliguri',sans-serif;line-height:1.8}
 h1,h2,h3{font-family:'Noto Serif Bengali',serif;line-height:1.4}
 .wrap{max-width:960px;margin:0 auto;padding:0 20px}
+nav{position:sticky;top:0;z-index:10;background:rgba(247,243,234,.94);backdrop-filter:blur(6px);border-bottom:1px solid #e7dfc8}
+nav .wrap{display:flex;align-items:center;gap:12px;padding-top:10px;padding-bottom:10px}
+nav img{width:40px;height:40px;border-radius:10px}
+nav .name{font-family:'Noto Serif Bengali',serif;font-size:21px;font-weight:800}
+nav .links{margin-left:auto;display:flex;gap:18px;font-size:15px;font-weight:600}
+nav .links a{color:var(--ink);text-decoration:none}
+nav .links a:hover{color:var(--teal)}
 header{padding:28px 0 8px;display:flex;align-items:center;gap:14px}
 header img{width:64px;height:64px;border-radius:16px;box-shadow:0 4px 14px rgba(18,33,29,.25)}
 header .name{font-family:'Noto Serif Bengali',serif;font-size:30px;font-weight:800}
@@ -33,7 +40,11 @@ section{padding:44px 0}
 section h2{font-size:28px;text-align:center;margin-bottom:8px}
 section .sub{text-align:center;color:#5b6b62;margin-bottom:28px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px}
-.card{background:var(--paper);border:1px solid #e7dfc8;border-radius:18px;padding:22px}
+.card{background:var(--paper);border:1px solid #e7dfc8;border-radius:18px;padding:22px;transition:transform .2s ease,box-shadow .2s ease}
+.card:hover{transform:translateY(-4px);box-shadow:0 10px 24px rgba(18,33,29,.14)}
+.wide-img{width:100%;border-radius:22px;box-shadow:0 12px 32px rgba(18,33,29,.18);margin-bottom:20px}
+.chips{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
+.chips span{background:var(--paper);border:1px solid #e7dfc8;border-radius:20px;padding:4px 14px;font-size:13px;font-weight:600;color:#4a584f}
 .card .ic{font-size:30px}
 .card h3{font-size:19px;margin:8px 0 4px}
 .card p{font-size:15px;color:#4a584f}
@@ -63,6 +74,11 @@ footer a{color:var(--teal);text-decoration:none;font-weight:600}
 </style>
 </head>
 <body>
+<nav><div class="wrap">
+  <img src="https://raw.githubusercontent.com/codewithriyad/hisab-ghor/main/assets/brand/icon.svg" alt="হিসাব ঘর">
+  <div class="name">হিসাব ঘর</div>
+  <div class="links"><a href="#suvidha">সুবিধা</a><a href="#kara">কারা</a><a href="#proshno">প্রশ্ন</a><a href="#download">ডাউনলোড</a></div>
+</div></nav>
 <div class="wrap">
   <header>
     <img src="https://raw.githubusercontent.com/codewithriyad/hisab-ghor/main/assets/brand/icon.svg" alt="হিসাব ঘর">
@@ -79,13 +95,15 @@ footer a{color:var(--teal);text-decoration:none;font-weight:600}
       <p>কাস্টমার আর দোকানদার নিজে অ্যাকাউন্ট খুলুন। বাকি নিলে আর টাকা জমা দিলে তারিখসহ লিখে রাখুন। হিসাব থাকে সার্ভারে — ফোন হারালেও হারাবে না।</p>
       <a class="btn" href="https://github.com/codewithriyad/hisab-ghor/releases/latest/download/hisab-ghor-release.apk">⬇ APK ডাউনলোড করুন<small>Android ফোনের জন্য • বিনামূল্যে</small></a>
       <a class="link" href="https://github.com/codewithriyad/hisab-ghor/releases">সব রিলিজ দেখুন →</a>
+      <div class="chips"><span>Android</span><span>৫৮ MB</span><span>v1.1.0</span><span>বিনামূল্যে</span><span>অফলাইন চলে</span></div>
     </div>
     <img src="images/hero.png" alt="দোকানদার খাতা আর ফোনে হিসাব রাখছেন">
   </div>
 
-  <section>
+  <section id="kara">
     <h2>কারা ব্যবহার করবে</h2>
     <p class="sub">দোকানদার আর কাস্টমার — দুজনের জন্যই বানানো</p>
+    <img class="wide-img" src="images/customer.png" alt="কাস্টমার ফোনে নিজের বাকির হিসাব দেখছেন">
     <div class="who">
       <div class="card">
         <div class="ic">🏪</div>
@@ -110,7 +128,7 @@ footer a{color:var(--teal);text-decoration:none;font-weight:600}
     </div>
   </section>
 
-  <section>
+  <section id="suvidha">
     <h2>যা যা করতে পারবেন</h2>
     <p class="sub">খাতার সব কাজ, ফোনেই</p>
     <div class="grid">
@@ -149,7 +167,7 @@ footer a{color:var(--teal);text-decoration:none;font-weight:600}
     </div>
   </section>
 
-  <section>
+  <section id="proshno">
     <h2>সাধারণ প্রশ্ন</h2>
     <div class="faq">
       <details><summary>আমার হিসাবের ডাটা কোথায় থাকে?</summary><p>সব ডাটা সার্ভারে থাকে — ফোনে শুধু অফলাইন ক্যাশ। ফোন হারালেও বা বদলালেও লগইন করলেই পুরো হিসাব ফিরে আসে।</p></details>
@@ -160,7 +178,7 @@ footer a{color:var(--teal);text-decoration:none;font-weight:600}
     </div>
   </section>
 
-  <section>
+  <section id="download">
     <div class="dl">
       <h2>এখনই শুরু করুন</h2>
       <p>বিনামূল্যে — Android ফোনে চলে</p>
