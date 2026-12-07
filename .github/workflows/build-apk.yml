@@ -105,7 +105,6 @@ jobs:
           keyAlias=$KEY_ALIAS
           storeFile=../hisab-ghor-release.jks
           EOF
-          ls -lh ../hisab-ghor-release.jks
           ls -lh hisab-ghor-release.jks key.properties
       - name: Build APK
         working-directory: app
