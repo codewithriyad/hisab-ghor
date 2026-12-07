@@ -18,10 +18,11 @@ header{padding:28px 0 8px;display:flex;align-items:center;gap:14px}
 header img{width:64px;height:64px;border-radius:16px;box-shadow:0 4px 14px rgba(18,33,29,.25)}
 header .name{font-family:'Noto Serif Bengali',serif;font-size:30px;font-weight:800}
 header .tag{font-size:14px;color:#5b6b62}
-.hero{text-align:center;padding:56px 0 40px}
-.hero h1{font-size:44px;font-weight:800}
+.hero{display:grid;grid-template-columns:1.05fr .95fr;gap:28px;align-items:center;padding:48px 0 32px}
+.hero h1{font-size:42px;font-weight:800}
 .hero h1 span{color:var(--terracotta)}
-.hero p{font-size:18px;color:#3d4a43;max-width:640px;margin:16px auto 0}
+.hero p{font-size:18px;color:#3d4a43;margin:16px 0 0}
+.hero img{width:100%;border-radius:22px;box-shadow:0 12px 32px rgba(18,33,29,.22)}
 .badge{display:inline-block;background:var(--ink);color:var(--cream);border-radius:20px;padding:4px 14px;font-size:13px;font-weight:600;margin-bottom:18px}
 .badge b{color:var(--gold)}
 .btn{display:inline-block;background:var(--ink);color:var(--cream);text-decoration:none;font-weight:700;font-size:19px;padding:15px 38px;border-radius:16px;margin-top:28px;box-shadow:0 8px 22px rgba(18,33,29,.3)}
@@ -36,15 +37,29 @@ section .sub{text-align:center;color:#5b6b62;margin-bottom:28px}
 .card .ic{font-size:30px}
 .card h3{font-size:19px;margin:8px 0 4px}
 .card p{font-size:15px;color:#4a584f}
-.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;counter-reset:step}
-.step{background:var(--paper);border:1px solid #e7dfc8;border-radius:18px;padding:22px;position:relative}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
+.step{background:var(--paper);border:1px solid #e7dfc8;border-radius:18px;padding:22px}
 .step .n{width:40px;height:40px;border-radius:50%;background:var(--gold);color:var(--ink);font-weight:700;display:flex;align-items:center;justify-content:center;font-size:19px;margin-bottom:10px}
 .step h3{font-size:18px;margin-bottom:4px}
 .step p{font-size:15px;color:#4a584f}
-.note{background:#fff8e1;border:1px solid #f0df9e;border-radius:14px;padding:16px 20px;font-size:15px;margin-top:28px}
+.who{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.who .card h3{font-size:21px}
+.who ul{margin:10px 0 0 18px;font-size:15px;color:#4a584f}
+.example{background:var(--ink);color:var(--cream);border-radius:20px;padding:28px;max-width:640px;margin:0 auto}
+.example h3{color:var(--gold);font-size:21px;margin-bottom:10px}
+.example p{font-size:16px}
+.example .nums{display:flex;gap:24px;flex-wrap:wrap;margin-top:14px}
+.example .nums div b{display:block;font-size:24px;font-family:'Noto Serif Bengali',serif}
+.example .nums div span{font-size:13px;color:#cbbf9a}
+.faq{max-width:720px;margin:0 auto}
+.faq details{background:var(--paper);border:1px solid #e7dfc8;border-radius:14px;padding:16px 20px;margin-bottom:10px}
+.faq summary{font-weight:700;font-size:17px;cursor:pointer}
+.faq p{font-size:15px;color:#4a584f;margin-top:8px}
+.dl{text-align:center;background:var(--paper);border:1px solid #e7dfc8;border-radius:20px;padding:36px 24px}
+.dl p{color:#5b6b62;margin-top:8px}
 footer{text-align:center;padding:36px 0 48px;color:#5b6b62;font-size:14px}
 footer a{color:var(--teal);text-decoration:none;font-weight:600}
-@media(max-width:600px){.hero h1{font-size:32px}header .name{font-size:24px}}
+@media(max-width:700px){.hero{grid-template-columns:1fr}.hero h1{font-size:32px}header .name{font-size:24px}.who{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -58,23 +73,69 @@ footer a{color:var(--teal);text-decoration:none;font-weight:600}
   </header>
 
   <div class="hero">
-    <div class="badge">নতুন সংস্করণ <b>v1.1.0</b> — অটো-আপডেট সহ</div>
-    <h1>দোকানের বাকি হিসাব,<br><span>এখন খাতার চেয়ে সহজ</span></h1>
-    <p>কাস্টমার আর দোকানদার নিজে অ্যাকাউন্ট খুলুন। বাকি নিলে আর টাকা জমা দিলে তারিখসহ লিখে রাখুন। হিসাব থাকে সার্ভারে — ফোন হারালেও হারাবে না।</p>
-    <a class="btn" href="https://github.com/codewithriyad/hisab-ghor/releases/latest/download/hisab-ghor-release.apk">⬇ APK ডাউনলোড করুন<small>Android ফোনের জন্য • বিনামূল্যে</small></a>
-    <a class="link" href="https://github.com/codewithriyad/hisab-ghor/releases">সব রিলিজ দেখুন →</a>
+    <div>
+      <div class="badge">নতুন সংস্করণ <b>v1.1.0</b> — ফোর্স অটো-আপডেট সহ</div>
+      <h1>দোকানের বাকি হিসাব,<br><span>এখন খাতার চেয়ে সহজ</span></h1>
+      <p>কাস্টমার আর দোকানদার নিজে অ্যাকাউন্ট খুলুন। বাকি নিলে আর টাকা জমা দিলে তারিখসহ লিখে রাখুন। হিসাব থাকে সার্ভারে — ফোন হারালেও হারাবে না।</p>
+      <a class="btn" href="https://github.com/codewithriyad/hisab-ghor/releases/latest/download/hisab-ghor-release.apk">⬇ APK ডাউনলোড করুন<small>Android ফোনের জন্য • বিনামূল্যে</small></a>
+      <a class="link" href="https://github.com/codewithriyad/hisab-ghor/releases">সব রিলিজ দেখুন →</a>
+    </div>
+    <img src="images/hero.png" alt="দোকানদার খাতা আর ফোনে হিসাব রাখছেন">
   </div>
 
   <section>
-    <h2>যা যা করতে পারবেন</h2>
+    <h2>কারা ব্যবহার করবে</h2>
     <p class="sub">দোকানদার আর কাস্টমার — দুজনের জন্যই বানানো</p>
+    <div class="who">
+      <div class="card">
+        <div class="ic">🏪</div>
+        <h3>দোকানদার</h3>
+        <ul>
+          <li>সব কাস্টমারের তালিকা এক জায়গায়</li>
+          <li>নামের উপর ক্লিক করলেই পুরো হিস্ট্রি</li>
+          <li>কাস্টমারের ভুল এন্ট্রি নিজে ঠিক করে দিতে পারেন</li>
+          <li>কার কত বাকি — মোট হিসাব এক নজরে</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="ic">🛒</div>
+        <h3>কাস্টমার</h3>
+        <ul>
+          <li>নিজের বাকি আর জমার হিসাব নিজে দেখতে পারেন</li>
+          <li>নিজের দেওয়া এন্ট্রি নিজে ঠিক করতে পারেন</li>
+          <li>দোকানদারের এন্ট্রি কেউ বদলাতে পারে না</li>
+          <li>নিজের Google Drive-এ নিজের হিসাবের ব্যাকআপ</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>যা যা করতে পারবেন</h2>
+    <p class="sub">খাতার সব কাজ, ফোনেই</p>
     <div class="grid">
       <div class="card"><div class="ic">👤</div><h3>নিজে অ্যাকাউন্ট</h3><p>কাস্টমার আর দোকানদার নিজে নিজে অ্যাকাউন্ট খুলতে পারে — নাম, মোবাইল নম্বর আর ৪ সংখ্যার পিন দিলেই হয়।</p></div>
       <div class="card"><div class="ic">📒</div><h3>বাকি / জমা হিসাব</h3><p>তারিখ দিয়ে বাকি আর জমা এন্ট্রি। নামের উপর ক্লিক করলেই পুরো হিস্ট্রি — মোট বাকি, মোট জমা, বাকি আছে কত।</p></div>
+      <div class="card"><div class="ic">✏️</div><h3>ভুল এন্ট্রি ঠিক করা</h3><p>দোকানদার কাস্টমারের দেওয়া ভুল এন্ট্রি এডিট করে সঠিক করে দিতে পারে। কাস্টমার শুধু নিজের এন্ট্রিই ঠিক করতে পারে।</p></div>
       <div class="card"><div class="ic">🔒</div><h3>আলাদা হিসাব, নিরাপদ</h3><p>একজনের ডাটা অন্যজন দেখতে, এডিট বা ডিলিট করতে পারে না। দোকানদারের এন্ট্রি শুধু দোকানদারই ঠিক করতে পারে।</p></div>
       <div class="card"><div class="ic">☁️</div><h3>Google Drive ব্যাকআপ</h3><p>নিজের জিমেইল বেছে কানেক্ট করুন — ব্যাকআপ যাবে শুধু আপনার নিজের Drive-এ। প্রতিদিন রাত ১২টায় অটো-ব্যাকআপ।</p></div>
       <div class="card"><div class="ic">📶</div><h3>অফলাইনেও চলে</h3><p>নেট না থাকলেও হিসাব লেখা যায়। নেট এলে সার্ভারের সাথে নিজে নিজে সিঙ্ক হয়ে যায়।</p></div>
-      <div class="card"><div class="ic">🔄</div><h3>ফোর্স অটো-আপডেট</h3><p>নতুন সংস্করণ এলে অ্যাপ আপডেট চাইবে — আপডেট না করলে অ্যাপ চলবে না, তাই কেউ নতুন ফিচার মিস করবে না।</p></div>
+      <div class="card"><div class="ic">🔄</div><h3>ফোর্স অটো-আপডেট</h3><p>নতুন সংস্করণ এলে অ্যাপ আপডেট চাইবে — আপডেট না করলে অ্যাপ চলবে না, তাই কেউ নতুন ফিচার মিস করবে না। আপডেট অ্যাপের ভিতরেই হয়।</p></div>
+      <div class="card"><div class="ic">🛡️</div><h3>ডাটা সার্ভারে নিরাপদ</h3><p>সব হিসাব সার্ভারে থাকে — ফোন হারালেও, ভাঙলেও হিসাব হারাবে না। নতুন ফোনে লগইন করলেই সব ফিরে আসে।</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>হিসাব কেমন দেখায় — একটা উদাহরণ</h2>
+    <p class="sub">সাকিব দোকান থেকে বাকিতে নিল, পরে কিছু জমা দিল</p>
+    <div class="example">
+      <h3>সাকিব আল হাসান</h3>
+      <p>১০ ডিসেম্বর — বাকি ৳৫০০ (চাল-ডাল) • ১২ ডিসেম্বর — জমা ৳২০০</p>
+      <div class="nums">
+        <div><b>৳৫০০</b><span>মোট বাকি</span></div>
+        <div><b>৳২০০</b><span>মোট জমা</span></div>
+        <div><b>৳৩০০</b><span>এখন বাকি আছে</span></div>
+      </div>
     </div>
   </section>
 
@@ -83,8 +144,28 @@ footer a{color:var(--teal);text-decoration:none;font-weight:600}
     <p class="sub">তিন ধাপেই হিসাব শুরু</p>
     <div class="steps">
       <div class="step"><div class="n">১</div><h3>ডাউনলোড করুন</h3><p>উপরের বোতাম থেকে APK ডাউনলোড করে ফোনে ইনস্টল করুন।</p></div>
-      <div class="step"><div class="n">২</div><h3>অ্যাকাউন্ট খুলুন</h3><p>কাস্টমার হলে দোকান বেছে নিন, দোকানদার হলে দোকানের নাম দিন।</p></div>
+      <div class="step"><div class="n">২</div><h3>অ্যাকাউন্ট খুলুন</h3><p>কাস্টমার হলে দোকান বেছে নিন, দোকানদার হলে দোকানের নাম দিন। মোবাইল নম্বর আর ৪ সংখ্যার পিন দিলেই হয়।</p></div>
       <div class="step"><div class="n">৩</div><h3>হিসাব রাখুন</h3><p>বাকি / জমা যোগ করুন — মোট আর বাকি নিজে নিজে হিসাব হয়ে যাবে।</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>সাধারণ প্রশ্ন</h2>
+    <div class="faq">
+      <details><summary>আমার হিসাবের ডাটা কোথায় থাকে?</summary><p>সব ডাটা সার্ভারে থাকে — ফোনে শুধু অফলাইন ক্যাশ। ফোন হারালেও বা বদলালেও লগইন করলেই পুরো হিসাব ফিরে আসে।</p></details>
+      <details><summary>নেট না থাকলে কি হিসাব লেখা যাবে?</summary><p>হ্যাঁ। নেট ছাড়াও বাকি/জমা লেখা যায়। নেট এলে অ্যাপ নিজে নিজে সার্ভারের সাথে সিঙ্ক করে নেয়।</p></details>
+      <details><summary>ব্যাকআপ কোথায় যায়?</summary><p>আপনার নিজের Google Drive-এ। আপনি আপনার ফোনের জিমেইল বেছে কানেক্ট করবেন — ব্যাকআপ শুধু আপনার Drive-এই থাকবে, অন্য কারো কাছে যাবে না। প্রতিদিন রাত ১২টায় অটো-ব্যাকআপ হয়।</p></details>
+      <details><summary>অন্য কেউ কি আমার হিসাব দেখতে পারবে?</summary><p>না। কাস্টমার শুধু নিজের হিসাব দেখে, দোকানদার শুধু নিজের দোকানের কাস্টমারদের হিসাব দেখে। একজনের ডাটা অন্যজন দেখতে বা বদলাতে পারে না।</p></details>
+      <details><summary>আপডেট কীভাবে পাব?</summary><p>নতুন সংস্করণ এলে অ্যাপ নিজেই জানাবে আর অ্যাপের ভিতরেই ডাউনলোড করে ইনস্টল করে দেবে। আলাদা করে APK ডাউনলোড করতে হবে না। আপডেট না করলে অ্যাপ চলবে না — তাই নতুন ফিচার মিস হবে না।</p></details>
+    </div>
+  </section>
+
+  <section>
+    <div class="dl">
+      <h2>এখনই শুরু করুন</h2>
+      <p>বিনামূল্যে — Android ফোনে চলে</p>
+      <a class="btn" href="https://github.com/codewithriyad/hisab-ghor/releases/latest/download/hisab-ghor-release.apk">⬇ APK ডাউনলোড করুন<small>v1.1.0 • Android</small></a>
+      <a class="link" href="https://github.com/codewithriyad/hisab-ghor/releases">সব রিলিজ দেখুন →</a>
     </div>
   </section>
 
