@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:workmanager/workmanager.dart';
 import 'api.dart';
 import 'backup_scheduler.dart';
-import 'local_db.dart';
 import 'models.dart';
 import 'screens.dart';
 import 'settings_screen.dart';
