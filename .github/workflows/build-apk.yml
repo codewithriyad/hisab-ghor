@@ -35,6 +35,22 @@ jobs:
       - name: Analyze
         working-directory: app
         run: flutter analyze || true
+      - name: Set up release signing
+        working-directory: app/android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > hisab-ghor-release.jks
+          cat > key.properties <<EOF
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=hisab-ghor-release.jks
+          EOF
+          ls -lh hisab-ghor-release.jks key.properties
       - name: Build APK
         working-directory: app
         run: flutter build apk --release
