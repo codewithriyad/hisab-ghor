@@ -35,18 +35,37 @@ jobs:
       - name: Pub get
         working-directory: app
         run: flutter pub get
+      # workmanager_android 0.9.3 only applies the Kotlin plugin when AGP < 9,
+      # so with AGP 9 its Kotlin sources never compile and the build fails with
+      # "cannot find symbol WorkmanagerPlugin". Force the plugin on.
+      - name: Patch workmanager Kotlin plugin
+        run: |
+          python3 -c "
+          import glob
+          p = glob.glob('$HOME/.pub-cache/hosted/pub.dev/workmanager_android-*/android/build.gradle')[0]
+          s = open(p).read()
+          old = '''if (agpMajor < 9) {
+              apply plugin: 'kotlin-android'
+          }'''
+          assert old in s, 'workmanager patch pattern not found'
+          open(p, 'w').write(s.replace(old, \"apply plugin: 'kotlin-android'\"))
+          print('patched', p)
+          "
       - name: Analyze
         working-directory: app
         run: flutter analyze || true
+      # Keystore is stored in the repo encrypted (AES-256); only the short
+      # passphrase lives in Secrets, so no long base64 value can get mangled.
       - name: Set up release signing
         working-directory: app/android
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_ENC_PASS: ${{ secrets.KEYSTORE_ENC_PASS }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > hisab-ghor-release.jks
+          openssl enc -d -aes-256-cbc -pbkdf2 -in hisab-ghor-release.jks.enc -out hisab-ghor-release.jks -pass pass:"$KEYSTORE_ENC_PASS"
+          keytool -list -keystore hisab-ghor-release.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS"
           cat > key.properties <<EOF
           storePassword=$KEYSTORE_PASSWORD
           keyPassword=$KEY_PASSWORD
