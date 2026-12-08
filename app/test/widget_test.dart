@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hisab_ghor/models.dart';
 import 'package:hisab_ghor/score.dart';
 import 'package:hisab_ghor/sms_payment.dart';
+import 'package:hisab_ghor/sms_service.dart';
 import 'package:hisab_ghor/update_check.dart';
 import 'package:hisab_ghor/utils.dart';
 
@@ -15,6 +16,16 @@ LedgerEntry _e(String type, double amount, String date) => LedgerEntry(
       date: date,
       note: '',
     );
+
+// SMS Ref-মেলানোর টেস্টের কাস্টমার (নাম বাংলা+ইংরেজি মেশানো)।
+final _smsCustomers = [
+  AppUser(id: 'c1', name: 'সাকিব আল হাসান', phone: '01725478288', role: 'customer'),
+  AppUser(id: 'c2', name: 'Sakib Ahmed', phone: '01711111111', role: 'customer'),
+  AppUser(id: 'c3', name: 'মোঃ রহিম উদ্দিন', phone: '01722222222', role: 'customer'),
+  AppUser(id: 'c4', name: 'Karim Uddin', phone: '01733333333', role: 'customer'),
+  AppUser(id: 'c5', name: 'Sakib Rahman', phone: '01744444444', role: 'customer'),
+  AppUser(id: 'c6', name: 'সাকিব হোসেন', phone: '01755555555', role: 'customer'),
+];
 
 void main() {
   test('বাংলা সংখ্যা ও টাকা', () {
@@ -129,6 +140,216 @@ void main() {
     expect(SmsPayment.normalizePhone('০১৭১২৩৪৫৬৭৮'), '01712345678');
     expect(SmsPayment.normalizePhone('01234567890'), isNull);
     expect(SmsPayment.normalizePhone('abc'), isNull);
+  });
+
+  test('SMS পার্সার — Ref-এ নাম (বিকাশ)', () {
+    final p = SmsPayment.parse(
+      address: 'bKash',
+      body:
+          'You have received Tk 500.00 from 01725478288. Ref: Sakib. TrxID 9HX123ABC. Balance Tk 1,250.00.',
+      dateMs: 1765200000000,
+      smsId: '10',
+    );
+    expect(p, isNotNull);
+    expect(p!.reference, 'Sakib');
+    expect(p.amount, 500);
+  });
+
+  test('SMS পার্সার — Ref-এ বাংলা পুরো নাম (নগদ)', () {
+    final p = SmsPayment.parse(
+      address: 'Nagad',
+      body:
+          'You have received Tk 1,000.00 from 01712345678. Ref: সাকিব আল হাসান. Txn ID 12345.',
+      dateMs: 1765200000000,
+      smsId: '11',
+    );
+    expect(p, isNotNull);
+    expect(p!.reference, 'সাকিব আল হাসান');
+    expect(p.method, 'nagad');
+  });
+
+  test('SMS পার্সার — Ref-এ নাম, দাঁড়ি ছাড়া TrxID-এর আগে', () {
+    final p = SmsPayment.parse(
+      address: 'bKash',
+      body:
+          'You have received Tk 200.00 from 01725478288 Ref Sakib Al Hasan TrxID 9HX999. Balance Tk 300.00.',
+      dateMs: 1765200000000,
+      smsId: '12',
+    );
+    expect(p, isNotNull);
+    expect(p!.reference, 'Sakib Al Hasan');
+  });
+
+  test('SMS পার্সার — Ref নম্বর/কোড হলে নাম নয়', () {
+    final p = SmsPayment.parse(
+      address: 'bKash',
+      body:
+          'You have received Tk 500.00 from 01725478288. Ref: 9HX123ABC. Balance Tk 1,250.00.',
+      dateMs: 1765200000000,
+      smsId: '13',
+    );
+    expect(p, isNotNull);
+    expect(p!.reference, '9HX123ABC');
+    // কোড কোনো কাস্টমারের নামের সাথে মেলে না।
+    expect(SmsPayments.matchCustomersByRef(p.reference, _smsCustomers),
+        isEmpty);
+  });
+
+  test('SMS পার্সার — Ref না থাকলে null', () {
+    final p = SmsPayment.parse(
+      address: 'bKash',
+      body:
+          'You have received Tk 500.00 from 01725478288. TrxID 9HX123ABC. Balance Tk 1,250.00.',
+      dateMs: 1765200000000,
+      smsId: '14',
+    );
+    expect(p, isNotNull);
+    expect(p!.reference, isNull);
+  });
+
+  test('SMS পার্সার — বিকাশ/নগদ ছাড়া SMS বাদ', () {
+    // ব্যাংকের SMS — ঠিকানাও ব্যাংক, লেখায় ব্র্যান্ড নেই।
+    expect(
+        SmsPayment.parse(
+          address: '16247',
+          body: 'Your AB Bank account has been credited with Tk 5,000.',
+          dateMs: 1765200000000,
+          smsId: '15',
+        ),
+        isNull);
+    // OTP — received নেই, OTP আছে।
+    expect(
+        SmsPayment.parse(
+          address: 'bKash',
+          body: 'Your bKash OTP is 123456. Do not share it with anyone.',
+          dateMs: 1765200000000,
+          smsId: '16',
+        ),
+        isNull);
+    // ব্যাংকের SMS-এ ব্র্যান্ডের নাম থাকলেও পাঠানো নম্বর নেই → বাদ।
+    expect(
+        SmsPayment.parse(
+          address: '16247',
+          body: 'You have received Tk 5,000.00 via bKash to your bank account.',
+          dateMs: 1765200000000,
+          smsId: '17',
+        ),
+        isNull);
+    // ঠিকানার ছোট-বড় হাতের পার্থক্য ধরা হয় না।
+    final p = SmsPayment.parse(
+      address: 'BKASH',
+      body: 'You have received Tk 100.00 from 01725478288. TrxID X.',
+      dateMs: 1765200000000,
+      smsId: '18',
+    );
+    expect(p, isNotNull);
+    expect(p!.method, 'bkash');
+  });
+
+  test('Ref মেলানো — পুরো নাম হুবহু মিল', () {
+    final m =
+        SmsPayments.matchCustomersByRef('সাকিব আল হাসান', _smsCustomers);
+    expect(m.map((c) => c.id), ['c1']);
+    final n = SmsPayments.matchCustomersByRef('Sakib Ahmed', _smsCustomers);
+    expect(n.map((c) => c.id), ['c2']);
+  });
+
+  test('Ref মেলানো — প্রথম নামে একাধিক মিল', () {
+    // ইংরেজি "Sakib" — দুই ইংরেজি সাকিব মিলবে, বাংলা সাকিব মিলবে না।
+    final m = SmsPayments.matchCustomersByRef('Sakib', _smsCustomers);
+    expect(m.map((c) => c.id).toSet(), {'c2', 'c5'});
+    // বাংলা "সাকিব" — দুই বাংলা সাকিব মিলবে।
+    final n = SmsPayments.matchCustomersByRef('সাকিব', _smsCustomers);
+    expect(n.map((c) => c.id).toSet(), {'c1', 'c6'});
+    // ছোট হাতেও মিলবে।
+    final o = SmsPayments.matchCustomersByRef('SAKIB', _smsCustomers);
+    expect(o.map((c) => c.id).toSet(), {'c2', 'c5'});
+  });
+
+  test('Ref মেলানো — একক মিল (প্রথম নাম/দ্বিতীয় শব্দ)', () {
+    expect(
+        SmsPayments.matchCustomersByRef('Karim', _smsCustomers)
+            .map((c) => c.id),
+        ['c4']);
+    // "মোঃ রহিম উদ্দিন"-এর চেনা শব্দ রহিম — মোঃ দিয়ে মিলবে না।
+    // (Ref-ও বাংলায় হতে হবে — নাম বাংলায় সেভ করা।)
+    expect(
+        SmsPayments.matchCustomersByRef('রহিম', _smsCustomers)
+            .map((c) => c.id),
+        ['c3']);
+    expect(SmsPayments.matchCustomersByRef('Md', _smsCustomers), isEmpty);
+    expect(SmsPayments.matchCustomersByRef('মোঃ', _smsCustomers), isEmpty);
+  });
+
+  test('Ref মেলানো — কোনো মিল নেই', () {
+    expect(SmsPayments.matchCustomersByRef('Jamal', _smsCustomers), isEmpty);
+    expect(SmsPayments.matchCustomersByRef('baki', _smsCustomers), isEmpty);
+    expect(SmsPayments.matchCustomersByRef(null, _smsCustomers), isEmpty);
+    expect(SmsPayments.matchCustomersByRef('', _smsCustomers), isEmpty);
+  });
+
+  test('পেমেন্ট মেলানো — নম্বর মিললে Ref দেখা হয় না', () {
+    final p = SmsPayment.parse(
+      address: 'bKash',
+      body:
+          'You have received Tk 500.00 from 01725478288. Ref: Karim. TrxID X.',
+      dateMs: 1765200000000,
+      smsId: '20',
+    )!;
+    final d = SmsPayments.matchPayment(p, _smsCustomers);
+    expect(d, isNotNull);
+    expect(d!.customer!.id, 'c1'); // নম্বর c1-এর, Ref-এর Karim নয়
+    expect(d.matchSource, 'phone');
+  });
+
+  test('পেমেন্ট মেলানো — নম্বর না মিললে Ref-এর নামে', () {
+    final p = SmsPayment.parse(
+      address: 'bKash',
+      body:
+          'You have received Tk 500.00 from 01999999999. Ref: Karim. TrxID X.',
+      dateMs: 1765200000000,
+      smsId: '21',
+    )!;
+    final d = SmsPayments.matchPayment(p, _smsCustomers);
+    expect(d, isNotNull);
+    expect(d!.customer!.id, 'c4');
+    expect(d.matchSource, 'ref');
+    expect(d.payment.reference, 'Karim');
+  });
+
+  test('পেমেন্ট মেলানো — একাধিক মিললে প্রার্থী তালিকা', () {
+    final p = SmsPayment.parse(
+      address: 'Nagad',
+      body:
+          'You have received Tk 500.00 from 01999999999. Ref: Sakib. Txn ID X.',
+      dateMs: 1765200000000,
+      smsId: '22',
+    )!;
+    final d = SmsPayments.matchPayment(p, _smsCustomers);
+    expect(d, isNotNull);
+    expect(d!.customer, isNull);
+    expect(d.candidates.map((c) => c.id).toSet(), {'c2', 'c5'});
+    expect(d.matchSource, 'ref');
+  });
+
+  test('পেমেন্ট মেলানো — কিছু না মিললে null (সম্পূর্ণ উপেক্ষা)', () {
+    final p = SmsPayment.parse(
+      address: 'bKash',
+      body:
+          'You have received Tk 500.00 from 01999999999. Ref: Jamal. TrxID X.',
+      dateMs: 1765200000000,
+      smsId: '23',
+    )!;
+    expect(SmsPayments.matchPayment(p, _smsCustomers), isNull);
+    // Ref কোড হলেও কোনো মিল নেই → null।
+    final q = SmsPayment.parse(
+      address: 'bKash',
+      body:
+          'You have received Tk 500.00 from 01999999999. Ref: 9HX123ABC. TrxID X.',
+      dateMs: 1765200000000,
+      smsId: '24',
+    )!;
+    expect(SmsPayments.matchPayment(q, _smsCustomers), isNull);
   });
 
   test('আচরণ স্কোর — এন্ট্রি নেই তো null', () {
