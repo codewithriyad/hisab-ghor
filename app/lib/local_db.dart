@@ -22,7 +22,7 @@ class LocalDb {
     final dir = await getDatabasesPath();
     _db = await openDatabase(
       p.join(dir, 'hisab_ghor.db'),
-      version: 4,
+      version: 5,
       onCreate: (db, _) async {
         await db.execute('''
           CREATE TABLE users(id TEXT PRIMARY KEY, name TEXT, phone TEXT,
@@ -30,7 +30,7 @@ class LocalDb {
         await db.execute('''
           CREATE TABLE ledger(id TEXT PRIMARY KEY, customer_id TEXT,
             customer_name TEXT, type TEXT, amount REAL, date TEXT,
-            note TEXT, created_by TEXT, payment_method TEXT,
+            note TEXT, created_by TEXT, payment_method TEXT, has_proof INTEGER DEFAULT 0,
             pending_sync INTEGER DEFAULT 0,
             updated_at TEXT)''');
         await db.execute('''
@@ -43,6 +43,7 @@ class LocalDb {
       // v1 → v2: লেজারে জমার মাধ্যমের কলাম + খরচের খাতার টেবিল।
       // v2 → v3: users টেবিলে দোকানের ঠিকানার কলাম।
       // v3 → v4: users টেবিলে কাস্টমারের ঠিকানার কলাম।
+      // v4 → v5: ledger টেবিলে পেমেন্টের ছবি আছে কি না (has_proof)।
       onUpgrade: (db, oldVersion, _) async {
         if (oldVersion < 2) {
           await db.execute('ALTER TABLE ledger ADD COLUMN payment_method TEXT');
@@ -55,6 +56,9 @@ class LocalDb {
         }
         if (oldVersion < 4) {
           await db.execute('ALTER TABLE users ADD COLUMN address TEXT');
+        }
+        if (oldVersion < 5) {
+          await db.execute('ALTER TABLE ledger ADD COLUMN has_proof INTEGER DEFAULT 0');
         }
       },
     );
@@ -135,6 +139,7 @@ class LocalDb {
           'id': e.id, 'customer_id': e.customerId, 'customer_name': e.customerName,
           'type': e.type, 'amount': e.amount, 'date': e.date, 'note': e.note,
           'created_by': e.createdBy, 'payment_method': e.paymentMethod,
+          'has_proof': e.hasProof ? 1 : 0,
           'pending_sync': 0,
           'updated_at': DateTime.now().toIso8601String(),
         }, conflictAlgorithm: ConflictAlgorithm.replace);
@@ -148,6 +153,7 @@ class LocalDb {
       'id': e.id, 'customer_id': e.customerId, 'customer_name': e.customerName,
       'type': e.type, 'amount': e.amount, 'date': e.date, 'note': e.note,
       'created_by': e.createdBy, 'payment_method': e.paymentMethod,
+      'has_proof': e.hasProof ? 1 : 0,
       'pending_sync': e.pendingSync ? 1 : 0,
       'updated_at': DateTime.now().toIso8601String(),
     }, conflictAlgorithm: ConflictAlgorithm.replace);

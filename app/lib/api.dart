@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'lang.dart';
 import 'local_db.dart';
@@ -48,6 +49,42 @@ class ApiClient {
     me = user;
     await p.setString(_kUser, jsonEncode(user.toJson()));
   }
+
+  /// চলতি অ্যাপের সংস্করণ — লগইনে সার্ভারে পাঠানো হয়, যাতে
+  /// প্যানেলে দেখা যায় কে কোন ভার্সন চালাচ্ছে।
+  Future<String> appVersion() async {
+    try {
+      return (await PackageInfo.fromPlatform()).version;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// Google কানেক্টের অবস্থা সার্ভারে জানানো (প্যানেলে দেখাতে)।
+  Future<void> reportGoogleStatus({required bool connected, String? email}) async {
+    try {
+      await _req('POST', '/auth/google-status', {
+        'connected': connected,
+        if (email != null) 'email': email,
+      });
+    } catch (_) {
+      // অবস্থা জানাতে না পারলে অ্যাপের কাজ থামবে না — পরেরবার আবার যাবে।
+    }
+  }
+
+  /// মালিকের ঘোষণা — সর্বশেষ ৫টি, নতুন আগে।
+  Future<List<Map<String, dynamic>>> listAnnouncements() async {
+    final res = await _req('GET', '/announcements');
+    return (res['announcements'] as List)
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+  }
+
+  /// প্রমাণের ছবির URL ও auth হেডার (Image.network-এ লাগে)।
+  String proofImageUrl(String entryId) => '$baseUrl/entries/$entryId/proof';
+  Map<String, String> get imageHeaders => {
+        if (token != null) 'Authorization': 'Bearer $token',
+      };
 
   /// পিন বদলানো — পুরনো পিন মিললে তবেই নতুন পিন বসে।
   Future<void> changePin(String oldPin, String newPin) async {
@@ -119,7 +156,8 @@ class ApiClient {
   /// লগইন: সার্ভার থেকে JWT নেয়। অফলাইনে/সার্ভার না থাকলে ব্যতিক্রম
   /// ছোড়ে — কলার তখন লোকাল ক্যাশে লগইন চেষ্টা করে।
   Future<AppUser> login(String phone, String pin) async {
-    final res = await _req('POST', '/auth/login', {'phone': phone, 'pin': pin});
+    final res = await _req('POST', '/auth/login',
+        {'phone': phone, 'pin': pin, 'app_version': await appVersion()});
     final user = AppUser.fromJson(res['user']);
     await saveSession('${res['token']}', user);
     return user;
@@ -136,6 +174,7 @@ class ApiClient {
   }) async {
     final res = await _req('POST', '/auth/register', {
       'name': name, 'phone': phone, 'pin': pin, 'role': role,
+      'app_version': await appVersion(),
       if (shopName != null) 'shop_name': shopName,
       if (shopkeeperId != null) 'shopkeeper_id': shopkeeperId,
     });

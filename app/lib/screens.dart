@@ -1,5 +1,8 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
@@ -275,6 +278,9 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
   // জমার মাধ্যম — শুধু জমা দিলে দেখায়: ক্যাশ / বিকাশ / নগদ।
   var method = existing?.paymentMethod ?? 'cash';
   var date = existing == null ? DateTime.now() : parseIso(existing.date);
+  // পেমেন্টের ছবি — শুধু বিকাশ/নগদ জমায় (ক্যাশে ছবি লাগে না)।
+  // নতুন এন্ট্রিতেই ছবি দেওয়া যায়; এডিটে ছবি বদলানো যায় না।
+  XFile? proofImage;
   var saved = false;
   await showDialog(
     context: context,
@@ -289,7 +295,10 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
                   ButtonSegment(value: 'joma', label: Text(Lang.t('joma_gave'))),
                 ],
                 selected: {type},
-                onSelectionChanged: (s) => setS(() => type = s.first),
+                onSelectionChanged: (s) => setS(() {
+                  type = s.first;
+                  if (type != 'joma') proofImage = null;
+                }),
               ),
               const SizedBox(height: 12),
               if (type == 'joma') ...[
@@ -305,8 +314,54 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
                     ButtonSegment(value: 'nagad', label: Text(Lang.t('pay_nagad'))),
                   ],
                   selected: {method},
-                  onSelectionChanged: (s) => setS(() => method = s.first),
+                  onSelectionChanged: (s) => setS(() {
+                    method = s.first;
+                    if (method == 'cash') proofImage = null;
+                  }),
                 ),
+                const SizedBox(height: 12),
+              ],
+              // পেমেন্টের ছবি — শুধু বিকাশ/নগদ জমায়; ক্যাশে এই অপশন
+              // একদম থাকে না। গ্যালারি থেকে নেয়, 1280px/JPEG 80-এ ছোট হয়।
+              if (type == 'joma' && method != 'cash' && existing == null) ...[
+                Row(children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        try {
+                          final picked = await ImagePicker().pickImage(
+                            source: ImageSource.gallery,
+                            maxWidth: 1280,
+                            maxHeight: 1280,
+                            imageQuality: 80,
+                          );
+                          if (picked != null) setS(() => proofImage = picked);
+                        } catch (_) {
+                          snack(c, Lang.t('proof_pick_failed'));
+                        }
+                      },
+                      icon: const Icon(Icons.photo),
+                      label: Text(proofImage == null
+                          ? Lang.t('proof_add')
+                          : Lang.t('proof_change'),
+                          style: const TextStyle(fontSize: 15)),
+                    ),
+                  ),
+                  if (proofImage != null)
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      tooltip: Lang.t('proof_remove'),
+                      onPressed: () => setS(() => proofImage = null),
+                    ),
+                ]),
+                if (proofImage != null) ...[
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.file(File(proofImage!.path),
+                        height: 120, width: double.infinity, fit: BoxFit.cover),
+                  ),
+                ],
                 const SizedBox(height: 12),
               ],
               TextField(
@@ -351,13 +406,22 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
                   'note': noteCtrl.text.trim(),
                   if (type == 'joma') 'payment_method': method,
                 };
+                // পেমেন্টের ছবি — শুধু বিকাশ/নগদ জমায় সার্ভারে যায়।
+                if (type == 'joma' && method != 'cash' && proofImage != null) {
+                  try {
+                    body['proof_image'] = base64Encode(await proofImage!.readAsBytes());
+                  } catch (_) {
+                    snack(c, Lang.t('proof_pick_failed'));
+                    return;
+                  }
+                }
                 try {
                   if (existing == null) {
                     final created = await api.createLedger(body);
                     await LocalDb.insertLedgerLocal(created);
                   } else {
                     await api.updateLedger(existing.id, body);
-                    await LocalDb.insertLedgerLocal(LedgerEntry.fromJson({...body, 'id': existing.id, 'customer_name': customer.name, 'created_by': existing.createdBy}));
+                    await LocalDb.insertLedgerLocal(LedgerEntry.fromJson({...body, 'id': existing.id, 'customer_name': customer.name, 'created_by': existing.createdBy, 'has_proof': existing.hasProof}));
                   }
                   snack(c, Lang.t('saved_server'));
                 } catch (_) {
@@ -368,6 +432,7 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
                     type: type, amount: amount, date: isoDate(date),
                     note: noteCtrl.text.trim(), createdBy: me.id, pendingSync: true,
                     paymentMethod: type == 'joma' ? method : null,
+                    hasProof: type == 'joma' && method != 'cash' && proofImage != null,
                   ));
                   await LocalDb.enqueue(existing == null ? 'ledger.create' : 'ledger.update',
                       {...body, 'local_id': localId, 'id': localId});
@@ -575,10 +640,34 @@ class _LedgerViewState extends State<LedgerView> {
                     ),
                     title: Text('${e.isBaki ? Lang.t('baki') : Lang.t('joma')}  ${taka(e.amount)}${e.pendingSync ? '  • ${Lang.t('sync_pending')}' : ''}',
                         style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-                    subtitle: Text('${bnDate(parseIso(e.date))}'
-                        '${e.paymentMethodBn.isEmpty ? '' : ' • ${e.paymentMethodBn}'}'
-                        '${e.note.isEmpty ? '' : ' — ${e.note}'}',
-                        style: const TextStyle(fontSize: 15)),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${bnDate(parseIso(e.date))}'
+                            '${e.paymentMethodBn.isEmpty ? '' : ' • ${e.paymentMethodBn}'}'
+                            '${e.note.isEmpty ? '' : ' — ${e.note}'}',
+                            style: const TextStyle(fontSize: 15)),
+                        // পেমেন্টের ছবি থাকলে থাম্বনেইল — চাপলে পুরো ছবি।
+                        if (e.hasProof)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: GestureDetector(
+                              onTap: () => showProofImage(context, widget.api, e),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: Image.network(
+                                  widget.api.proofImageUrl(e.id),
+                                  headers: widget.api.imageHeaders,
+                                  width: 72,
+                                  height: 72,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                     trailing: _canEditEntry(e)
                         ? Row(mainAxisSize: MainAxisSize.min, children: [
                             IconButton(icon: const Icon(Icons.edit, size: 26), onPressed: () async {
@@ -742,6 +831,54 @@ Future<void> showReceiptDialog(BuildContext context, {
           child: Text(Lang.t('send_receipt_pdf'), style: const TextStyle(fontSize: 16)),
         ),
       ],
+    ),
+  );
+}
+
+/// পেমেন্টের প্রমাণের ছবি পুরো দেখানো — থাম্বনেইলে চাপলে খোলে।
+/// ছবি সার্ভার থেকে আসে (auth হেডারসহ), জুম করা যায়।
+Future<void> showProofImage(BuildContext context, ApiClient api, LedgerEntry e) async {
+  await showDialog(
+    context: context,
+    builder: (c) => Dialog(
+      insetPadding: const EdgeInsets.all(16),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+          child: Row(children: [
+            Expanded(
+              child: Text(Lang.t('proof_image'),
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            ),
+            IconButton(
+              icon: const Icon(Icons.close),
+              tooltip: Lang.t('close'),
+              onPressed: () => Navigator.pop(c),
+            ),
+          ]),
+        ),
+        Flexible(
+          child: InteractiveViewer(
+            child: Image.network(
+              api.proofImageUrl(e.id),
+              headers: api.imageHeaders,
+              fit: BoxFit.contain,
+              loadingBuilder: (_, child, progress) => progress == null
+                  ? child
+                  : const Padding(
+                      padding: EdgeInsets.all(48),
+                      child: CircularProgressIndicator(),
+                    ),
+              errorBuilder: (_, __, ___) => Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(Lang.t('proof_load_failed'),
+                    style: const TextStyle(fontSize: 16)),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+      ]),
     ),
   );
 }

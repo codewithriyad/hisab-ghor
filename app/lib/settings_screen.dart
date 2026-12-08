@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
@@ -11,6 +12,7 @@ import 'lang.dart';
 import 'local_db.dart';
 import 'models.dart';
 import 'notify_service.dart';
+import 'update_check.dart';
 import 'utils.dart';
 
 /// সেটিংস: সার্ভার URL, অটো-ব্যাকআপ (রাত ১২টা), Google Drive ব্যাকআপ,
@@ -51,6 +53,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _busy = false;
   // নতুন এন্ট্রির নোটিফিকেশন (শুধু দোকানদার) — ডিফল্ট চালু।
   bool _notifyEnabled = true;
+  // অ্যাপ আপডেট — বর্তমান সংস্করণ ও ম্যানুয়াল চেক।
+  String _appVersion = '';
+  bool _checkingUpdate = false;
 
   @override
   void initState() {
@@ -134,6 +139,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _driveEmail = await _drive.connectedEmail();
     _lastBackup = await _drive.lastBackupInfo();
     _queued = await _drive.isQueued();
+    try {
+      _appVersion = (await PackageInfo.fromPlatform()).version;
+    } catch (_) {}
     if (mounted) {
       setState(() {
         _backupTime = p.getString('backup_time') ?? '00:00';
@@ -141,6 +149,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _notifyEnabled = p.getBool('notify_enabled') ?? true;
       });
     }
+  }
+
+  /// "আপডেট চেক করুন" — সাথে সাথে চেক করে ফল জানায়।
+  /// নতুন থাকলে হোমে গেলে আপডেট স্ক্রিন দেখাবে।
+  Future<void> _checkUpdate() async {
+    setState(() => _checkingUpdate = true);
+    final res = await UpdateService.instance.checkNow();
+    if (!mounted) return;
+    setState(() => _checkingUpdate = false);
+    final msg = !res.checked
+        ? Lang.t('update_check_failed')
+        : res.update != null
+            ? Lang.t('update_found').replaceAll('{version}', res.update!['version']!)
+            : Lang.t('update_latest');
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   /// OAuth Client ID একবার বসালেই কানেক্ট বোতামে সরাসরি জিমেইল
@@ -210,6 +233,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
       final email = await _drive.connect();
       setState(() => _driveMsg = Lang.t('drive_connected_msg').replaceAll('{email}', email));
+      // গুগল কানেক্ট হলো — সার্ভারে জানাও (প্যানেলে দেখাতে)।
+      await widget.api.reportGoogleStatus(connected: true, email: email);
       // কিউয়ে থাকা ব্যাকআপ থাকলে এখনই আপলোড করো
       if (await _drive.isQueued()) await _backupNow();
     } catch (e) {
@@ -318,6 +343,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
             Lang.code.value = s.first;
             setState(() {});
           },
+        ),
+        const Divider(height: 32),
+        Text(Lang.t('update_section'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+        const SizedBox(height: 8),
+        Text(
+          _appVersion.isEmpty
+              ? Lang.t('current_version').replaceAll('{version}', '—')
+              : Lang.t('current_version').replaceAll('{version}', 'v$_appVersion'),
+          style: const TextStyle(fontSize: 15),
+        ),
+        const SizedBox(height: 8),
+        FilledButton(
+          onPressed: _checkingUpdate ? null : _checkUpdate,
+          child: _checkingUpdate
+              ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white))
+              : Text(Lang.t('check_update'), style: const TextStyle(fontSize: 16)),
         ),
         const Divider(height: 32),
         Text(Lang.t('profile_section'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
@@ -468,7 +509,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             OutlinedButton(
               onPressed: _busy
                   ? null
-                  : () async { await _drive.disconnect(); await _loadPrefs(); },
+                  : () async {
+                      await _drive.disconnect();
+                      // ডিসকানেক্ট হলো — সার্ভারে জানাও (প্যানেলে দেখাতে)।
+                      await widget.api.reportGoogleStatus(connected: false);
+                      await _loadPrefs();
+                    },
               child: Text(Lang.t('disconnect')),
             ),
         ]),

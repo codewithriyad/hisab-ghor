@@ -674,6 +674,56 @@ class Lang {
       'bn': 'এখনই আপডেট করুন',
       'en': 'Update now',
     },
+    // ----- আপডেট চেক (Settings) -----
+    'update_section': {
+      'bn': 'অ্যাপ আপডেট',
+      'en': 'App update',
+    },
+    'current_version': {
+      'bn': 'বর্তমান সংস্করণ: {version}',
+      'en': 'Current version: {version}',
+    },
+    'check_update': {
+      'bn': 'আপডেট চেক করুন',
+      'en': 'Check for updates',
+    },
+    'update_latest': {
+      'bn': 'আপনার অ্যাপ সর্বশেষ সংস্করণে আছে',
+      'en': 'Your app is up to date',
+    },
+    'update_found': {
+      'bn': 'নতুন সংস্করণ {version} এসেছে — হোমে গেলে আপডেট করতে পারবেন',
+      'en': 'New version {version} is available — go to Home to update',
+    },
+    'update_check_failed': {
+      'bn': 'আপডেট চেক করা যায়নি — নেট দেখে আবার চাপুন',
+      'en': 'Could not check for updates — check your internet and try again',
+    },
+    // ----- পেমেন্টের ছবি (শুধু বিকাশ/নগদ জমা) -----
+    'proof_image': {
+      'bn': 'পেমেন্টের ছবি',
+      'en': 'Payment photo',
+    },
+    'proof_add': {
+      'bn': 'পেমেন্টের ছবি যোগ করুন',
+      'en': 'Add payment photo',
+    },
+    'proof_change': {
+      'bn': 'ছবি বদলান',
+      'en': 'Change photo',
+    },
+    'proof_remove': {
+      'bn': 'ছবি সরান',
+      'en': 'Remove photo',
+    },
+    'proof_pick_failed': {
+      'bn': 'ছবি বাছা যায়নি — আবার চেষ্টা করুন',
+      'en': 'Could not pick the photo — try again',
+    },
+    'proof_load_failed': {
+      'bn': 'ছবি খোলা যায়নি — নেট দেখে আবার চেষ্টা করুন',
+      'en': 'Could not open the photo — check your internet and try again',
+    },
     // ----- PDF -----
     'pdf_ledger_title': {
       'bn': 'হিসাব ঘর — কাস্টমারের হিসাব',

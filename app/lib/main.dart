@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 import 'api.dart';
 import 'backup_scheduler.dart';
+import 'drive_backup.dart';
 import 'expense_screen.dart';
 import 'lang.dart';
 import 'models.dart';
@@ -55,6 +56,9 @@ class _HisabGhorAppState extends State<HisabGhorApp> {
     _dark = p.getBool('dark_mode') ?? false;
     // ভাষা — Settings থেকে সেভ করা, না থাকলে বাংলা (ডিফল্ট)।
     Lang.code.value = p.getString('app_language') ?? 'bn';
+    // ফোর্স অটো-আপডেট — অ্যাপ চালু হলেই চেক শুরু (লগইন স্ক্রিনেও
+    // চলে); resume/টাইমার/ম্যানুয়াল চেক সার্ভিস নিজে সামলায়।
+    UpdateService.instance.start();
     setState(() => _loading = false);
   }
 
@@ -232,15 +236,53 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   Map<String, String>? _forceUpdate;
+  // মালিকের ঘোষণা — হোমের উপরে বন্ধ করা যায় এমন ব্যানার।
+  Map<String, dynamic>? _announcement;
 
   @override
   void initState() {
     super.initState();
-    // হোম খুললেই একবার নতুন সংস্করণ আছে কি না দেখো (ফোর্স অটো-আপডেট)।
-    // নতুন থাকলে আপডেট স্ক্রিন দেখায় — আপডেট না করলে অ্যাপ চলবে না।
-    UpdateChecker.check().then((upd) {
-      if (mounted && upd != null) setState(() => _forceUpdate = upd);
-    });
+    // ফোর্স আপডেট — শেয়ার্ড সার্ভিস শুনে প্রম্পট দেখাও (একবারের
+    // চেক নয়: চালু/resume/টাইমার সব সার্ভিস সামলায়)।
+    _forceUpdate = UpdateService.instance.update.value;
+    UpdateService.instance.update.addListener(_onUpdate);
+    UpdateService.instance.checkNow();
+    _loadAnnouncement();
+    // গুগল কানেক্ট থাকলে সার্ভারে আবার জানাও (প্যানেলে দেখাতে)।
+    DriveBackupService.reportGoogleStatus(widget.api);
+  }
+
+  @override
+  void dispose() {
+    UpdateService.instance.update.removeListener(_onUpdate);
+    super.dispose();
+  }
+
+  void _onUpdate() {
+    if (mounted) setState(() => _forceUpdate = UpdateService.instance.update.value);
+  }
+
+  /// সবচেয়ে নতুন ঘোষণাটা ব্যানারে দেখাও — বন্ধ করা থাকলে দেখাবে না।
+  Future<void> _loadAnnouncement() async {
+    try {
+      final list = await widget.api.listAnnouncements();
+      if (list.isEmpty) return;
+      final p = await SharedPreferences.getInstance();
+      final dismissed = (p.getStringList('dismissed_announcements') ?? []).toSet();
+      final latest = list.first;
+      if (dismissed.contains('${latest['id']}')) return;
+      if (mounted) setState(() => _announcement = latest);
+    } catch (_) {}
+  }
+
+  Future<void> _dismissAnnouncement() async {
+    final id = '${_announcement?['id'] ?? ''}';
+    if (id.isEmpty) return;
+    final p = await SharedPreferences.getInstance();
+    final dismissed = (p.getStringList('dismissed_announcements') ?? []);
+    if (!dismissed.contains(id)) dismissed.add(id);
+    await p.setStringList('dismissed_announcements', dismissed);
+    if (mounted) setState(() => _announcement = null);
   }
 
   @override
@@ -320,6 +362,31 @@ class _HomeScreenState extends State<HomeScreen> {
             color: Colors.amber.shade100,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             child: Text(syncMsg, style: const TextStyle(fontSize: 14)),
+          ),
+        // মালিকের ঘোষণা — আপডেট স্ক্রিন চললে ব্যানার দেখাবে না।
+        if (_announcement != null && _forceUpdate == null)
+          Container(
+            width: double.infinity,
+            color: const Color(0xFFFFF3CD),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(children: [
+              const Icon(Icons.campaign, color: Color(0xFFB45309), size: 28),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${_announcement!['title'] ?? ''}',
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  if (('${_announcement!['body'] ?? ''}').isNotEmpty)
+                    Text('${_announcement!['body']}',
+                        style: const TextStyle(fontSize: 15)),
+                ]),
+              ),
+              IconButton(
+                icon: const Icon(Icons.close),
+                tooltip: Lang.t('close'),
+                onPressed: _dismissAnnouncement,
+              ),
+            ]),
           ),
         Expanded(child: body),
       ]),

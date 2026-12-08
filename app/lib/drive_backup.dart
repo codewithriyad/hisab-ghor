@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'api.dart';
 import 'lang.dart';
 import 'models.dart';
 import 'utils.dart';
@@ -61,6 +62,18 @@ class DriveBackupService {
   Future<String?> connectedEmail() async {
     final p = await SharedPreferences.getInstance();
     return p.getString(_kDriveEmail);
+  }
+
+  /// হোম খুললে: আগে কানেক্ট করা থাকলে সার্ভারে আবার জানাও, যাতে
+  /// প্যানেলে দেখা যায় কে গুগল কানেক্ট করেছে। ইমেইল না থাকলে
+  /// স্কিপ — অনুমান করে connected=true পাঠানো যাবে না।
+  static Future<void> reportGoogleStatus(ApiClient api) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final email = p.getString(_kDriveEmail);
+      if (email == null || email.isEmpty) return;
+      await api.reportGoogleStatus(connected: true, email: email);
+    } catch (_) {}
   }
 
   Future<String?> lastBackupInfo() async {

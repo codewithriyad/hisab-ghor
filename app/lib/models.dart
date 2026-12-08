@@ -70,6 +70,7 @@ class LedgerEntry {
   final String? createdBy;
   final bool pendingSync; // সার্ভারে এখনো যায়নি
   final String? paymentMethod; // জমার মাধ্যম: cash | bkash | nagad (বাকিতে null)
+  final bool hasProof; // জমার সাথে পেমেন্টের ছবি আছে কি না (শুধু বিকাশ/নগদ জমায়)
 
   const LedgerEntry({
     required this.id,
@@ -82,6 +83,7 @@ class LedgerEntry {
     this.createdBy,
     this.pendingSync = false,
     this.paymentMethod,
+    this.hasProof = false,
   });
 
   bool get isBaki => type == 'baki';
@@ -105,6 +107,7 @@ class LedgerEntry {
         createdBy: j['created_by']?.toString(),
         pendingSync: j['pending_sync'] == 1 || j['pending_sync'] == true,
         paymentMethod: j['payment_method']?.toString(),
+        hasProof: j['has_proof'] == true || j['has_proof'] == 1,
       );
 
   Map<String, dynamic> toJson() => {
@@ -117,9 +120,10 @@ class LedgerEntry {
         'note': note,
         'created_by': createdBy,
         'payment_method': paymentMethod,
+        'has_proof': hasProof,
       };
 
-  LedgerEntry copyWith({bool? pendingSync, String? id, String? paymentMethod}) => LedgerEntry(
+  LedgerEntry copyWith({bool? pendingSync, String? id, String? paymentMethod, bool? hasProof}) => LedgerEntry(
         id: id ?? this.id,
         customerId: customerId,
         customerName: customerName,
@@ -130,6 +134,7 @@ class LedgerEntry {
         createdBy: createdBy,
         pendingSync: pendingSync ?? this.pendingSync,
         paymentMethod: paymentMethod ?? this.paymentMethod,
+        hasProof: hasProof ?? this.hasProof,
       );
 }
 
