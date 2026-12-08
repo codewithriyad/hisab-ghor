@@ -7,6 +7,9 @@ const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { Pool } = require('pg');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
 
 const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-only-change-me';
@@ -17,7 +20,14 @@ const pool = new Pool({
 
 const app = express();
 app.use(cors());
-app.use(express.json({ limit: '5mb' }));
+// base64 পেমেন্টের ছবিসহ বড় বডির জন্য 10MB।
+app.use(express.json({ limit: '10mb' }));
+
+// পেমেন্টের প্রমাণের ছবি — রেপোর বাইরে, VPS-এ /root/hisab-ghor/uploads/।
+// ফোল্ডার না থাকলে বানানো হয় (লোকাল পরীক্ষায় UPLOAD_DIR env দিয়ে বদলানো যায়)।
+const UPLOAD_DIR = process.env.UPLOAD_DIR || '/root/hisab-ghor/uploads';
+try { fs.mkdirSync(UPLOAD_DIR, { recursive: true }); }
+catch (e) { console.error('আপলোড ফোল্ডার বানানো যায়নি:', e.message); }
 
 // ---------- ওয়েবসাইট: প্যানেল ----------
 // প্যানেল শুধু ওয়েবসাইটে — অ্যাপে নয়। প্যানেল ফাইল সার্ভারে আলাদা
@@ -85,6 +95,23 @@ async function initDb() {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS address TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMPTZ;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS is_blocked BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE ledger ADD COLUMN IF NOT EXISTS proof_image TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS app_version TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS google_connected BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS google_email TEXT;
+    CREATE TABLE IF NOT EXISTS login_logs (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+      logged_at TIMESTAMPTZ DEFAULT now(),
+      app_version TEXT
+    );
+    CREATE TABLE IF NOT EXISTS announcements (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      title TEXT NOT NULL,
+      body TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ DEFAULT now(),
+      created_by UUID REFERENCES users(id) ON DELETE SET NULL
+    );
     CREATE TABLE IF NOT EXISTS expenses (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       shopkeeper_id UUID REFERENCES users(id),
@@ -102,6 +129,9 @@ const userJson = (u) => ({
   shopkeeper_id: u.shopkeeper_id, shop_name: u.shop_name,
   shop_address: u.shop_address || null,
   address: u.address || null,
+  app_version: u.app_version || null,
+  google_connected: !!u.google_connected,
+  google_email: u.google_email || null,
   last_active_at: u.last_active_at instanceof Date ? u.last_active_at.toISOString() : (u.last_active_at || null),
   is_blocked: !!u.is_blocked,
   created_at: u.created_at instanceof Date ? u.created_at.toISOString() : (u.created_at || null),
@@ -113,6 +143,7 @@ const entryJson = (e) => ({
   date: e.date instanceof Date ? e.date.toISOString().slice(0, 10) : e.date,
   note: e.note || '', created_by: e.created_by,
   payment_method: e.payment_method || null,
+  has_proof: !!e.proof_image,
 });
 
 // জমার মাধ্যম: শুধু এই তিনটি মানই গ্রহণযোগ্য — অন্য মান এলে NULL রাখা হয়।
@@ -184,6 +215,50 @@ async function assertCustomerAccess(req, res, customerId) {
 // ---------- Health / Auth ----------
 app.get('/api/health', (req, res) => res.json({ ok: true, app: 'hisab-ghor', time: new Date().toISOString() }));
 
+// ---------- সর্বশেষ সংস্করণ (ফোর্স আপডেটের সার্ভার-উৎস) ----------
+// অ্যাপ প্রথমে এখান থেকে নতুন সংস্করণ দেখে (সরাসরি GitHub API-তে
+// যাওয়ার বদলে) — ফোনে GitHub API ব্লক/রেট-লিমিট হলেও সার্ভার হয়ে
+// চেকটা হয়। সার্ভার GitHub releases/latest ফেচ করে ৫ মিনিট ক্যাশে
+// রাখে; GitHub ফেইল করলে ক্যাশ থাকলে সেটা দেয়, না থাকলে 503।
+const GITHUB_LATEST = 'https://api.github.com/repos/codewithriyad/hisab-ghor/releases/latest';
+let versionCache = null; // {at: ms, data: {...}}
+async function fetchLatestRelease() {
+  const r = await fetch(GITHUB_LATEST, {
+    headers: {
+      'User-Agent': 'hisab-ghor-server',
+      'Accept': 'application/vnd.github+json',
+    },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!r.ok) throw new Error('GitHub ' + r.status);
+  const data = await r.json();
+  const tag = String(data.tag_name || '');
+  let apkUrl = null;
+  for (const a of (data.assets || [])) {
+    if (String(a.name || '').endsWith('.apk')) { apkUrl = a.browser_download_url || null; break; }
+  }
+  return {
+    version: tag.replace(/^[vV]/, ''),
+    tag,
+    apk_url: apkUrl,
+    published_at: data.published_at || null,
+  };
+}
+app.get('/api/version', async (req, res) => {
+  const now = Date.now();
+  if (versionCache && now - versionCache.at < 5 * 60 * 1000) {
+    return res.json(versionCache.data);
+  }
+  try {
+    const data = await fetchLatestRelease();
+    versionCache = { at: now, data };
+    res.json(data);
+  } catch (e) {
+    if (versionCache) return res.json(versionCache.data);
+    res.status(503).json({ error: 'সংস্করণের তথ্য এখন পাওয়া যাচ্ছে না — পরে আবার চেষ্টা করুন' });
+  }
+});
+
 // ---------- সেটিংস (মালিকের দেওয়া) ----------
 // Google OAuth Client ID একবার মালিক প্যানেলে দিলে সব অ্যাপ সেখান
 // থেকে নেয় — প্রত্যেকে নিজের ফোনের জিমেইল বেছে ব্যাকআপ চালু করে।
@@ -211,6 +286,14 @@ app.post('/api/auth/login', async (req, res) => {
   if (!ok) return res.status(401).json({ error: 'মোবাইল নম্বর বা পিন ভুল' });
   const user = rows[0];
   if (user.is_blocked) return res.status(403).json({ error: 'অ্যাকাউন্ট বন্ধ আছে' });
+  // অ্যাপ কোন সংস্করণে চলছে — প্যানেলে "কে কোন ভার্সন চালাচ্ছে" দেখাতে।
+  const appVersion = String(req.body?.app_version || '').trim().slice(0, 20) || null;
+  if (appVersion) {
+    pool.query('UPDATE users SET app_version=$1 WHERE id=$2', [appVersion, user.id]).catch(() => {});
+  }
+  // প্রত্যেক সফল লগইনে একটা রো — লগইন ইতিহাসের জন্য।
+  pool.query('INSERT INTO login_logs(user_id, app_version) VALUES($1,$2)',
+    [user.id, appVersion]).catch(() => {});
   const token = jwt.sign({ id: user.id, phone: user.phone, role: user.role }, JWT_SECRET, { expiresIn: '30d' });
   res.json({ token, user: userJson(user) });
 });
@@ -249,6 +332,12 @@ app.post('/api/auth/register', async (req, res) => {
        VALUES($1,$2,$3,$4,$5,$6) RETURNING *`,
       [String(name).trim(), phoneStr, hash, role, shopId, shopName]);
     const user = rows[0];
+    const appVersion = String(req.body?.app_version || '').trim().slice(0, 20) || null;
+    if (appVersion) {
+      pool.query('UPDATE users SET app_version=$1 WHERE id=$2', [appVersion, user.id]).catch(() => {});
+    }
+    pool.query('INSERT INTO login_logs(user_id, app_version) VALUES($1,$2)',
+      [user.id, appVersion]).catch(() => {});
     const token = jwt.sign({ id: user.id, phone: user.phone, role: user.role }, JWT_SECRET, { expiresIn: '30d' });
     res.status(201).json({ token, user: userJson(user) });
   } catch (e) {
@@ -304,6 +393,21 @@ app.put('/api/auth/profile', auth, async (req, res) => {
     `UPDATE users SET name=$1, shop_name=$2, shop_address=$3, address=$4 WHERE id=$5 RETURNING *`,
     [newName, newShopName, newShopAddress, newAddress, req.user.id]);
   res.json({ user: userJson(upd[0]) });
+});
+
+// ---------- Google কানেক্টের অবস্থা ----------
+// অ্যাপ গুগল কানেক্ট/ডিসকানেক্ট করলেই জানায় — প্যানেলে "কে গুগল
+// কানেক্ট করেছে" দেখাতে। ইমেইল শুধু দেখানোর জন্য, সংবেদনশীল কিছু নয়।
+app.post('/api/auth/google-status', auth, async (req, res) => {
+  const connected = req.body?.connected === true;
+  const email = String(req.body?.email || '').trim().slice(0, 120) || null;
+  if (connected && email && !email.includes('@')) {
+    return res.status(400).json({ error: 'সঠিক জিমেইল দিন' });
+  }
+  await pool.query(
+    'UPDATE users SET google_connected=$1, google_email=$2 WHERE id=$3',
+    [connected, connected ? email : null, req.user.id]);
+  res.json({ ok: true, google_connected: connected, google_email: connected ? email : null });
 });
 
 // ---------- Users ----------
@@ -394,6 +498,29 @@ app.post('/api/users/:id/reset-pin', auth, async (req, res) => {
 });
 
 // ---------- Ledger ----------
+// পেমেন্টের প্রমাণের ছবি — জমা এন্ট্রির সাথে base64 আসে (data URI
+// বা শুধু base64)। সর্বোচ্চ 2MB, শুধু JPEG/PNG। ফাইল uploads/
+// ফোল্ডারে থাকে, DB-তে শুধু ফাইলের নাম।
+function saveProofImage(proof) {
+  if (typeof proof !== 'string' || !proof.trim()) return null;
+  let b64 = proof.trim();
+  const m = b64.match(/^data:image\/(jpeg|png);base64,/i);
+  if (m) b64 = b64.slice(m[0].length);
+  b64 = b64.replace(/\s+/g, '');
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw new Error('ছবির ডাটা ঠিক নয়');
+  const buf = Buffer.from(b64, 'base64');
+  if (buf.length === 0 || buf.length > 2 * 1024 * 1024) {
+    throw new Error('ছবি 2MB-এর বেশি হওয়া যাবে না');
+  }
+  let ext;
+  if (buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF) ext = '.jpg';
+  else if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) ext = '.png';
+  else throw new Error('ছবি JPEG বা PNG হতে হবে');
+  const name = crypto.randomUUID() + ext;
+  fs.writeFileSync(path.join(UPLOAD_DIR, name), buf);
+  return name;
+}
+
 app.get('/api/ledger', auth, async (req, res) => {
   const customerId = req.query.customer_id;
   let rows;
@@ -444,20 +571,53 @@ app.get('/api/ledger/totals', auth, async (req, res) => {
 });
 
 app.post('/api/ledger', auth, async (req, res) => {
-  const { customer_id, type, amount, date, note, payment_method } = req.body || {};
+  const { customer_id, type, amount, date, note, payment_method, proof_image } = req.body || {};
   if (!(await assertCustomerAccess(req, res, customer_id))) return;
   if (!['baki', 'joma'].includes(type)) return res.status(400).json({ error: 'type বাকি বা জমা হতে হবে' });
   const amt = Number(amount);
   if (!amt || amt <= 0) return res.status(400).json({ error: 'সঠিক টাকার পরিমাণ দিন' });
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return res.status(400).json({ error: 'তারিখ YYYY-MM-DD হতে হবে' });
+  // পেমেন্টের ছবি শুধু বিকাশ/নগদ জমার সাথে — ক্যাশে ছবি লাগে না।
+  let proofName = null;
+  if (proof_image != null && String(proof_image).trim() !== '') {
+    if (type !== 'joma' || !['bkash', 'nagad'].includes(validPaymentMethod(payment_method))) {
+      return res.status(400).json({ error: 'পেমেন্টের ছবি শুধু বিকাশ/নগদ জমার সাথে দেওয়া যায়' });
+    }
+    try {
+      proofName = saveProofImage(proof_image);
+    } catch (e) {
+      return res.status(400).json({ error: e.message || 'ছবি সংরক্ষণ করা যায়নি' });
+    }
+  }
   const { rows } = await pool.query(
-    `INSERT INTO ledger(customer_id,type,amount,date,note,created_by,payment_method)
-     VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-    [customer_id, type, amt, date, note || '', req.user.id, validPaymentMethod(payment_method)]);
+    `INSERT INTO ledger(customer_id,type,amount,date,note,created_by,payment_method,proof_image)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+    [customer_id, type, amt, date, note || '', req.user.id, validPaymentMethod(payment_method), proofName]);
   const named = await pool.query(
     `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id WHERE l.id=$1`,
     [rows[0].id]);
   res.status(201).json({ entry: entryJson(named.rows[0]) });
+});
+
+// জমা এন্ট্রির প্রমাণের ছবি — শুধু যার দেখার অধিকার আছে সে-ই পাবে।
+app.get('/api/entries/:id/proof', auth, async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM ledger WHERE id=$1', [req.params.id]);
+  if (!rows.length) return res.status(404).json({ error: 'এন্ট্রি পাওয়া যায়নি' });
+  const e = rows[0];
+  if (!(await customerVisibleTo(req.user, e.customer_id))) {
+    return res.status(403).json({ error: 'এই ছবি দেখার অধিকার নেই' });
+  }
+  if (!e.proof_image) return res.status(404).json({ error: 'এই এন্ট্রিতে ছবি নেই' });
+  if (!/^[0-9a-f-]+\.(jpg|png)$/i.test(e.proof_image)) {
+    return res.status(404).json({ error: 'ছবি পাওয়া যায়নি' });
+  }
+  const file = path.resolve(UPLOAD_DIR, e.proof_image);
+  if (!file.startsWith(path.resolve(UPLOAD_DIR) + path.sep)) {
+    return res.status(404).json({ error: 'ছবি পাওয়া যায়নি' });
+  }
+  res.sendFile(file, (err) => {
+    if (err && !res.headersSent) res.status(404).json({ error: 'ছবি পাওয়া যায়নি' });
+  });
 });
 
 app.put('/api/ledger/:id', auth, async (req, res) => {
@@ -497,6 +657,10 @@ app.delete('/api/ledger/:id', auth, async (req, res) => {
     return res.status(403).json({ error: 'দোকানদারের দেওয়া এন্ট্রি শুধু দোকানদারই মুছতে পারেন' });
   }
   await pool.query('DELETE FROM ledger WHERE id=$1', [req.params.id]);
+  // প্রমাণের ছবি থাকলে ফাইলটাও মুছে দাও (না মুছলেও এন্ট্রি মোছা ঠিক থাকে)।
+  if (cur[0].proof_image) {
+    try { fs.unlinkSync(path.join(UPLOAD_DIR, cur[0].proof_image)); } catch (_) {}
+  }
   res.json({ ok: true });
 });
 
@@ -601,7 +765,7 @@ app.get('/api/owner/users', auth, requireRole('root'), async (req, res) => {
   if (q) { args.push('%' + q + '%'); where = `WHERE (u.name ILIKE $1 OR u.phone ILIKE $1)`; }
   const { rows } = await pool.query(
     `SELECT u.id, u.name, u.phone, u.role, u.shop_name, u.shopkeeper_id, u.created_at,
-            u.last_active_at, u.is_blocked,
+            u.last_active_at, u.is_blocked, u.app_version, u.google_connected, u.google_email,
             (SELECT MAX(l.created_at) FROM ledger l WHERE l.customer_id = u.id) AS last_entry_cust,
             (SELECT MAX(l.created_at) FROM ledger l JOIN users c ON c.id = l.customer_id WHERE c.shopkeeper_id = u.id) AS last_entry_shop,
             (SELECT COUNT(*)::int FROM ledger l WHERE l.customer_id = u.id) AS entries_count,
@@ -620,6 +784,9 @@ app.get('/api/owner/users', auth, requireRole('root'), async (req, res) => {
       last_entry_at: lastEntry ? lastEntry.toISOString() : null,
       entries_count: r.entries_count, balance: Number(r.balance || 0),
       is_blocked: !!r.is_blocked,
+      app_version: r.app_version || null,
+      google_connected: !!r.google_connected,
+      google_email: r.google_email || null,
     };
   }) });
 });
@@ -751,6 +918,109 @@ app.get('/api/owner/export', auth, requireRole('root'), async (req, res) => {
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="hisab-ghor-ledger-${dhakaToday()}.csv"`);
   res.send('\uFEFF' + lines.join('\r\n'));
+});
+
+// ---------- মালিক: ডাটা ব্যাকআপ ডাউনলোড ----------
+// পুরো ডাটা JSON ফাইল হিসেবে নামে (pin_hash ছাড়া — userJson-এ
+// pin_hash কখনো থাকে না)। ফাইলনামে ঢাকার আজকের তারিখ।
+app.get('/api/owner/backup', auth, requireRole('root'), async (req, res) => {
+  const users = (await pool.query('SELECT * FROM users ORDER BY role, name')).rows;
+  const entries = (await pool.query(
+    `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id ORDER BY l.date DESC, l.created_at DESC`)).rows;
+  const expenses = (await pool.query(
+    `SELECT * FROM expenses ORDER BY date DESC, created_at DESC`)).rows;
+  const announcements = (await pool.query(
+    `SELECT a.*, u.name AS created_by_name FROM announcements a LEFT JOIN users u ON u.id=a.created_by ORDER BY a.created_at DESC`)).rows;
+  const data = {
+    app: 'hisab-ghor',
+    exported_at: new Date().toISOString(),
+    users: users.map(userJson),
+    entries: entries.map(entryJson),
+    expenses: expenses.map(expenseJson),
+    announcements: announcements.map(a => ({
+      id: a.id, title: a.title, body: a.body || '',
+      created_at: a.created_at ? a.created_at.toISOString() : null,
+      created_by: a.created_by, created_by_name: a.created_by_name || null,
+    })),
+  };
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="hisab-ghor-backup-${dhakaToday()}.json"`);
+  res.send(JSON.stringify(data, null, 2));
+});
+
+// ---------- মালিক: লগইন ইতিহাস ----------
+// নতুন লগইন আগে। user_id দিলে শুধু সেই ব্যবহারকারীর; limit 1–500 (ডিফল্ট 200)।
+app.get('/api/owner/logins', auth, requireRole('root'), async (req, res) => {
+  const limit = Math.min(500, Math.max(1, parseInt(String(req.query.limit || '200'), 10) || 200));
+  const userId = String(req.query.user_id || '').trim();
+  const args = [];
+  let where = '';
+  if (userId) { args.push(userId); where = 'WHERE ll.user_id = $1'; }
+  args.push(limit);
+  const { rows } = await pool.query(
+    `SELECT ll.id, ll.user_id, ll.logged_at, ll.app_version,
+            u.name, u.phone, u.role,
+            COALESCE(u.shop_name, s.shop_name) AS shop_name
+     FROM login_logs ll
+     JOIN users u ON u.id = ll.user_id
+     LEFT JOIN users s ON s.id = u.shopkeeper_id
+     ${where}
+     ORDER BY ll.logged_at DESC
+     LIMIT $${args.length}`,
+    args);
+  res.json({ logins: rows.map(r => ({
+    id: r.id, user_id: r.user_id,
+    name: r.name, phone: r.phone, role: r.role, shop_name: r.shop_name || null,
+    logged_at: r.logged_at ? r.logged_at.toISOString() : null,
+    app_version: r.app_version || null,
+  })) });
+});
+
+// ---------- মালিক: ঘোষণা ----------
+// মালিক ঘোষণা দিলে সব অ্যাপের হোমে ব্যানার দেখায়। সর্বশেষ ৫টি
+// অ্যাপে যায় (GET /api/announcements), প্যানেলে সবগুলো।
+app.get('/api/announcements', auth, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT a.*, u.name AS created_by_name FROM announcements a
+     LEFT JOIN users u ON u.id=a.created_by ORDER BY a.created_at DESC LIMIT 5`);
+  res.json({ announcements: rows.map(a => ({
+    id: a.id, title: a.title, body: a.body || '',
+    created_at: a.created_at ? a.created_at.toISOString() : null,
+  })) });
+});
+
+app.get('/api/owner/announcements', auth, requireRole('root'), async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT a.*, u.name AS created_by_name FROM announcements a
+     LEFT JOIN users u ON u.id=a.created_by ORDER BY a.created_at DESC`);
+  res.json({ announcements: rows.map(a => ({
+    id: a.id, title: a.title, body: a.body || '',
+    created_at: a.created_at ? a.created_at.toISOString() : null,
+    created_by: a.created_by, created_by_name: a.created_by_name || null,
+  })) });
+});
+
+app.post('/api/owner/announcements', auth, requireRole('root'), async (req, res) => {
+  const title = String(req.body?.title || '').trim();
+  const body = String(req.body?.body || '').trim();
+  if (!title) return res.status(400).json({ error: 'ঘোষণার শিরোনাম দিন' });
+  if (title.length > 200) return res.status(400).json({ error: 'শিরোনাম ২০০ অক্ষরের বেশি হওয়া যাবে না' });
+  if (body.length > 2000) return res.status(400).json({ error: 'লেখা ২০০০ অক্ষরের বেশি হওয়া যাবে না' });
+  const { rows } = await pool.query(
+    `INSERT INTO announcements(title, body, created_by) VALUES($1,$2,$3) RETURNING *`,
+    [title, body, req.user.id]);
+  const a = rows[0];
+  res.status(201).json({ announcement: {
+    id: a.id, title: a.title, body: a.body || '',
+    created_at: a.created_at ? a.created_at.toISOString() : null,
+    created_by: a.created_by,
+  } });
+});
+
+app.delete('/api/owner/announcements/:id', auth, requireRole('root'), async (req, res) => {
+  const r = await pool.query('DELETE FROM announcements WHERE id=$1', [req.params.id]);
+  if (!r.rowCount) return res.status(404).json({ error: 'ঘোষণা পাওয়া যায়নি' });
+  res.json({ ok: true });
 });
 
 // ---------- Dashboard / Backup ----------
