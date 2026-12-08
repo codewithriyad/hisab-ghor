@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hisab_ghor/api.dart';
 import 'package:hisab_ghor/app_installer.dart';
 import 'package:hisab_ghor/certificate_screen.dart';
+import 'package:hisab_ghor/lang.dart';
 import 'package:hisab_ghor/models.dart';
 import 'package:hisab_ghor/score.dart';
 import 'package:hisab_ghor/sms_payment.dart';
@@ -544,5 +545,28 @@ void main() {
   test('AppInstaller ডেস্কটপে ইনস্টল করতে পারে না (নেটিভ নেই)', () async {
     expect(await AppInstaller.canInstall(), false);
     expect(await AppInstaller.installApk('/tmp/নেই.apk'), false);
+  });
+
+  // ----- v1.3.4 বাগ ফিক্সের টেস্ট -----
+
+  test('কাস্টমারের প্রথম পুরুষের ভাষা (বাকি নিলাম/জমা দিলাম)', () {
+    final prev = Lang.code.value;
+    Lang.code.value = 'bn';
+    expect(Lang.t('baki_took_me'), 'বাকি নিলাম');
+    expect(Lang.t('joma_gave_me'), 'জমা দিলাম');
+    expect(Lang.t('how_paid_me'), 'কীভাবে জমা দিলাম?');
+    // দোকানদারের ভাষা আগের মতোই।
+    expect(Lang.t('baki_took'), 'বাকি নিলো');
+    expect(Lang.t('joma_gave'), 'জমা দিলো');
+    Lang.code.value = prev;
+  });
+
+  test('ApiException.sessionDead — শুধু 401/অ্যাকাউন্ট বন্ধেই লগআউট', () {
+    expect(const ApiException(401, 'সেশন শেষ — আবার লগইন করুন').sessionDead, true);
+    expect(const ApiException(403, 'অ্যাকাউন্ট বন্ধ আছে').sessionDead, true);
+    expect(const ApiException(403, 'এই কাজের অধিকার নেই').sessionDead, false);
+    expect(const ApiException(500, 'সার্ভার এরর').sessionDead, false);
+    // পুরনো কলাররা '$e' দেখায় — মেসেজটাই আসতে হবে।
+    expect('${const ApiException(401, 'লগইন প্রয়োজন')}', 'লগইন প্রয়োজন');
   });
 }
