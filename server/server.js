@@ -100,6 +100,7 @@ async function initDb() {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS google_connected BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS google_email TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS shop_code TEXT UNIQUE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_path TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS verified_source TEXT;
@@ -209,6 +210,10 @@ const userJson = (u) => ({
   app_version: u.app_version || null,
   google_connected: !!u.google_connected,
   google_email: u.google_email || null,
+  // প্রোফাইল ছবি — ফাইল নিজে নয়, শুধু URL আর ফ্ল্যাগ
+  // (ব্যাকআপেও শুধু এটুকুই যায়; ছবির ফাইল uploads/-এ থাকে)।
+  photo_url: u.photo_path ? ('/api/users/' + u.id + '/photo') : null,
+  has_photo: !!u.photo_path,
   last_active_at: u.last_active_at instanceof Date ? u.last_active_at.toISOString() : (u.last_active_at || null),
   is_blocked: !!u.is_blocked,
   created_at: u.created_at instanceof Date ? u.created_at.toISOString() : (u.created_at || null),
@@ -502,6 +507,97 @@ app.put('/api/auth/profile', auth, async (req, res) => {
   res.json({ user: userJson(await loadUser(upd[0].id)) });
 });
 
+// ---------- প্রোফাইল ছবি ----------
+// নিজের ছবি নিজে সেট করা (কাস্টমার বা দোকানদার — যার যার নিজের)।
+// বডিতে base64 JPEG/PNG (ক্লায়েন্টে ৫১২px/JPEG ৮০-তে ছোট হয়)।
+// ডিকোড করে ≤৫০০KB, নাহলে 400। ফাইল uploads/profile/<userId>.<ext> —
+// একজনের একটাই ছবি (নতুন দিলে পুরনোটা মুছে যায়)। DB-তে শুধু ফাইলের নাম।
+const PROFILE_DIR = path.join(UPLOAD_DIR, 'profile');
+function saveProfilePhoto(userId, photo) {
+  if (typeof photo !== 'string' || !photo.trim()) throw new Error('ছবি দিন');
+  let b64 = photo.trim();
+  const m = b64.match(/^data:image\/(jpeg|png);base64,/i);
+  if (m) b64 = b64.slice(m[0].length);
+  b64 = b64.replace(/\s+/g, '');
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw new Error('ছবির ডাটা ঠিক নয়');
+  const buf = Buffer.from(b64, 'base64');
+  if (buf.length === 0 || buf.length > 500 * 1024) {
+    throw new Error('ছবি ৫০০KB-এর বেশি হওয়া যাবে না');
+  }
+  let ext;
+  if (buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF) ext = '.jpg';
+  else if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) ext = '.png';
+  else throw new Error('ছবি JPEG বা PNG হতে হবে');
+  fs.mkdirSync(PROFILE_DIR, { recursive: true });
+  const name = userId + ext;
+  fs.writeFileSync(path.join(PROFILE_DIR, name), buf);
+  return name;
+}
+
+function deleteProfilePhotoFile(photoPath) {
+  if (!photoPath) return;
+  if (!/^[0-9a-f-]+\.(jpg|png)$/i.test(photoPath)) return;
+  try { fs.unlinkSync(path.join(PROFILE_DIR, photoPath)); } catch (_) {}
+}
+
+app.post('/api/auth/photo', auth, async (req, res) => {
+  const { photo } = req.body || {};
+  let name;
+  try {
+    name = saveProfilePhoto(req.user.id, photo);
+  } catch (e) {
+    return res.status(400).json({ error: e.message || 'ছবি সংরক্ষণ করা যায়নি' });
+  }
+  const { rows: cur } = await pool.query('SELECT photo_path FROM users WHERE id=$1', [req.user.id]);
+  if (cur.length && cur[0].photo_path && cur[0].photo_path !== name) {
+    deleteProfilePhotoFile(cur[0].photo_path);
+  }
+  await pool.query('UPDATE users SET photo_path=$1 WHERE id=$2', [name, req.user.id]);
+  res.json({ photo_url: '/api/users/' + req.user.id + '/photo' });
+});
+
+app.delete('/api/auth/photo', auth, async (req, res) => {
+  const { rows } = await pool.query('SELECT photo_path FROM users WHERE id=$1', [req.user.id]);
+  if (rows.length && rows[0].photo_path) deleteProfilePhotoFile(rows[0].photo_path);
+  await pool.query('UPDATE users SET photo_path=NULL WHERE id=$1', [req.user.id]);
+  res.json({ ok: true });
+});
+
+// ছবি দেখার অধিকার: শুধু নিজে, নিজের দোকানের দোকানদার (কাস্টমারের
+// ছবি) বা নিজের দোকানদার (কাস্টমার দোকানদারের ছবি দেখে), আর root।
+async function photoVisibleTo(user, target) {
+  if (user.role === 'root') return true;
+  if (user.id === target.id) return true;
+  if (target.role === 'customer') return customerVisibleTo(user, target.id);
+  if (target.role === 'shopkeeper' && user.role === 'customer') {
+    const { rows } = await pool.query(
+      'SELECT 1 FROM users WHERE id=$1 AND shopkeeper_id=$2',
+      [user.id, target.id]);
+    return rows.length > 0;
+  }
+  return false;
+}
+
+app.get('/api/users/:id/photo', auth, async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM users WHERE id=$1', [req.params.id]);
+  if (!rows.length) return res.status(404).json({ error: 'ব্যবহারকারী পাওয়া যায়নি' });
+  const target = rows[0];
+  if (!(await photoVisibleTo(req.user, target))) {
+    return res.status(403).json({ error: 'এই ছবি দেখার অধিকার নেই' });
+  }
+  if (!target.photo_path) return res.status(404).json({ error: 'ছবি নেই' });
+  if (!/^[0-9a-f-]+\.(jpg|png)$/i.test(target.photo_path)) {
+    return res.status(404).json({ error: 'ছবি পাওয়া যায়নি' });
+  }
+  const file = path.resolve(PROFILE_DIR, target.photo_path);
+  if (!file.startsWith(path.resolve(PROFILE_DIR) + path.sep)) {
+    return res.status(404).json({ error: 'ছবি পাওয়া যায়নি' });
+  }
+  res.sendFile(file, (err) => {
+    if (err && !res.headersSent) res.status(404).json({ error: 'ছবি পাওয়া যায়নি' });
+  });
+});
+
 // ---------- Google কানেক্টের অবস্থা ----------
 // অ্যাপ গুগল কানেক্ট/ডিসকানেক্ট করলেই জানায় — প্যানেলে "কে গুগল
 // কানেক্ট করেছে" দেখাতে। ইমেইল শুধু দেখানোর জন্য, সংবেদনশীল কিছু নয়।
@@ -590,8 +686,11 @@ app.put('/api/users/:id', auth, async (req, res) => {
 
 app.delete('/api/users/:id', auth, requireRole('root'), async (req, res) => {
   if (req.params.id === req.user.id) return res.status(400).json({ error: 'নিজের অ্যাকাউন্ট মোছা যায় না' });
+  const { rows: target } = await pool.query('SELECT photo_path FROM users WHERE id=$1', [req.params.id]);
   const r = await pool.query('DELETE FROM users WHERE id=$1', [req.params.id]);
   if (!r.rowCount) return res.status(404).json({ error: 'ব্যবহারকারী পাওয়া যায়নি' });
+  // প্রোফাইল ছবি থাকলে ফাইলটাও মুছে দাও।
+  if (target.length && target[0].photo_path) deleteProfilePhotoFile(target[0].photo_path);
   res.json({ ok: true });
 });
 
