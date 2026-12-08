@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 import 'app_installer.dart';
@@ -60,10 +59,9 @@ class UpdateChecker {
     return u;
   }
 
+  /// সার্ভার URL একটাই, কোডে বাঁধা — স্টোর করা কাস্টম URL আর পড়া হয় না।
   static Future<String> _storedBaseUrl() async {
-    final p = await SharedPreferences.getInstance();
-    final u = (p.getString('server_url') ?? '').trim();
-    return u.isEmpty ? ApiClient.defaultServerUrl : u;
+    return ApiClient.defaultServerUrl;
   }
 
   /// সরাসরি GitHub API থেকে নতুন সংস্করণ — সার্ভার না পেলে ফলব্যাক।

@@ -7,7 +7,7 @@ import 'local_db.dart';
 import 'models.dart';
 
 /// সার্ভার API ক্লায়েন্ট — সার্ভারই সত্যের উৎস।
-/// ডিফল্ট সার্ভার: https://hisabghor.swaptechbd.com/api (Settings থেকে বদলানো যায়)।
+/// সার্ভার URL একটাই, কোডে বাঁধা — অ্যাপে কোথাও দেখানো/বদলানো যায় না।
 /// দোকান কোড normalize: ফাঁকা বাদ, বড় হাতের অক্ষর, ড্যাশ থাকুক বা
 /// না থাকুক — "hg4821" / "HG-4821" / "HG 4821" সব "HG-4821"।
 /// ৪ ডিজিট না হলে null (সার্ভারও একই নিয়মে যাচাই করে)।
@@ -19,7 +19,6 @@ String? normalizeShopCode(String raw) {
 
 class ApiClient {
   static const defaultServerUrl = 'https://hisabghor.swaptechbd.com/api';
-  static const _kServerUrl = 'server_url';
   static const _kToken = 'jwt_token';
   static const _kUser = 'me_json';
 
@@ -29,18 +28,12 @@ class ApiClient {
 
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
-    baseUrl = (p.getString(_kServerUrl) ?? defaultServerUrl).trim();
-    if (baseUrl.endsWith('/')) baseUrl = baseUrl.substring(0, baseUrl.length - 1);
+    // সার্ভার URL সবসময় একটাই — আগের কোনো কাস্টম URL থাকলে মুছে দাও।
+    baseUrl = defaultServerUrl;
+    await p.remove('server_url');
     token = p.getString(_kToken);
     final u = p.getString(_kUser);
     if (u != null) me = AppUser.fromJson(jsonDecode(u));
-  }
-
-  Future<void> setServerUrl(String url) async {
-    final p = await SharedPreferences.getInstance();
-    baseUrl = url.trim();
-    if (baseUrl.endsWith('/')) baseUrl = baseUrl.substring(0, baseUrl.length - 1);
-    await p.setString(_kServerUrl, baseUrl);
   }
 
   Future<void> saveSession(String t, AppUser user) async {

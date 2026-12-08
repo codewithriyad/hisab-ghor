@@ -92,10 +92,6 @@ class Lang {
       'bn': '৪ সংখ্যার পিন',
       'en': '4-digit PIN',
     },
-    'server': {
-      'bn': 'সার্ভার',
-      'en': 'Server',
-    },
     // ----- রোল -----
     'role_owner': {
       'bn': 'মালিক',
@@ -125,10 +121,6 @@ class Lang {
     'create_account': {
       'bn': 'নতুন অ্যাকাউন্ট খুলুন',
       'en': 'Create a new account',
-    },
-    'server_label': {
-      'bn': 'সার্ভার: {url}',
-      'en': 'Server: {url}',
     },
     // ----- রেজিস্টার -----
     'open_account': {
@@ -420,20 +412,6 @@ class Lang {
       'bn': 'ভাষা',
       'en': 'Language',
     },
-    'server_url': {
-      'bn': 'সার্ভার URL',
-      'en': 'Server URL',
-    },
-    'save_server_url': {
-      'bn': 'সার্ভার URL সংরক্ষণ করুন',
-      'en': 'Save server URL',
-    },
-    'server_note': {
-      'bn':
-          'সার্ভারই আসল ডাটা রাখে। ফোনের ডাটা শুধু অফলাইন ক্যাশ। সার্ভার এখনো না বসালে ডিফল্ট URL কাজ করবে না — তখন অ্যাপ অফলাইন মোডে চলবে। সার্ভার বসানোর ধাপ server/README.md-তে আছে।',
-      'en':
-          "The server holds the real data. The phone only keeps an offline cache. If the server isn't set up yet, the default URL won't work — the app will run offline. Setup steps are in server/README.md.",
-    },
     'appearance': {
       'bn': 'দেখতে কেমন',
       'en': 'Appearance',
@@ -506,14 +484,6 @@ class Lang {
       'bn': 'একটি ব্যাকআপ কিউয়ে আছে',
       'en': 'A backup is queued',
     },
-    'client_id_label': {
-      'bn': 'Google OAuth Client ID (সার্ভারে না থাকলে এখানে দিন)',
-      'en': 'Google OAuth Client ID (enter here if not on the server)',
-    },
-    'save_client_id': {
-      'bn': 'Client ID সংরক্ষণ করুন',
-      'en': 'Save Client ID',
-    },
     'connect_gmail': {
       'bn': 'জিমেইল বেছে কানেক্ট করুন',
       'en': 'Choose Gmail to connect',
@@ -581,14 +551,6 @@ class Lang {
           'নোট: ভবিষ্যতে ক্লাউড সিঙ্ক সার্ভারেই থাকবে (VPS/Supabase)। Google Drive শুধু প্রত্যেকের নিজের ব্যক্তিগত ব্যাকআপের জায়গা।',
       'en':
           'Note: cloud sync will stay on the server in the future (VPS/Supabase). Google Drive is only each person\'s own private backup space.',
-    },
-    'client_id_saved': {
-      'bn': 'Client ID সংরক্ষিত হয়েছে — এখন জিমেইল বেছে কানেক্ট করুন',
-      'en': 'Client ID saved — now choose Gmail to connect',
-    },
-    'server_url_saved': {
-      'bn': 'সার্ভার URL সংরক্ষিত হয়েছে',
-      'en': 'Server URL saved',
     },
     'drive_connected_msg': {
       'bn': 'কানেক্ট হয়েছে: {email} — ব্যাকআপ শুধু এই অ্যাকাউন্টের Drive-এ যাবে',
@@ -991,6 +953,10 @@ class Lang {
       'en': 'Notify when a customer adds a new credit or payment',
     },
     // ----- Drive ব্যাকআপ (এরর/মেসেজ) -----
+    'google_not_setup': {
+      'bn': 'মালিক এখনো Google সেটআপ করেননি — Google ব্যাকআপ চালু করতে মালিকের সাথে যোগাযোগ করুন',
+      'en': "The owner hasn't set up Google yet — please contact the owner to enable Google backup",
+    },
     'client_id_changed': {
       'bn': 'Client ID বদলেছে — অ্যাপ বন্ধ করে আবার খুলে কানেক্ট করুন',
       'en': 'The Client ID changed — close and reopen the app, then connect',

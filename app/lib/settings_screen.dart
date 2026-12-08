@@ -34,8 +34,6 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  final _serverCtrl = TextEditingController();
-  final _clientIdCtrl = TextEditingController();
   // প্রোফাইল (নাম / দোকানের নাম / দোকানের ঠিকানা)।
   final _nameCtrl = TextEditingController();
   final _shopNameCtrl = TextEditingController();
@@ -74,7 +72,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    _serverCtrl.text = widget.api.baseUrl;
     _nameCtrl.text = widget.me.name;
     _shopNameCtrl.text = widget.me.shopName ?? '';
     _shopAddressCtrl.text = widget.me.shopAddress ?? '';
@@ -249,7 +246,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _loadPrefs() async {
     final p = await SharedPreferences.getInstance();
-    _clientIdCtrl.text = p.getString('google_client_id') ?? '';
     _driveEmail = await _drive.connectedEmail();
     _lastBackup = await _drive.lastBackupInfo();
     _queued = await _drive.isQueued();
@@ -365,22 +361,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  /// OAuth Client ID একবার বসালেই কানেক্ট বোতামে সরাসরি জিমেইল
-  /// অ্যাকাউন্ট বাছাইয়ের তালিকা আসে — আলাদা সেটআপ লাগে না।
-  Future<void> _saveClientId() async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString('google_client_id', _clientIdCtrl.text.trim());
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(Lang.t('client_id_saved'))));
-    }
-  }
-
-  Future<void> _saveServerUrl() async {
-    await widget.api.setServerUrl(_serverCtrl.text.trim());
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Lang.t('server_url_saved'))));
-  }
-
   Future<void> _pickTime() async {
     final parts = _backupTime.split(':');
     final picked = await showTimePicker(
@@ -422,14 +402,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _connectDrive() async {
     setState(() { _busy = true; _driveMsg = ''; });
     try {
-      // সার্ভারে মালিকের দেওয়া Client ID থাকলে সেটাই নাও — তাহলে
-      // ফোনের জিমেইল তালিকা সরাসরি আসে, আলাদা কিছু লাগে না।
+      // Client ID সার্ভার থেকে নীরবে নেওয়া হয় — পর্দায় কখনো দেখানো
+      // হয় না, টাইপও করতে হয় না। না থাকলে মালিকের সেটআপ লাগবে।
       final serverId = await widget.api.serverGoogleClientId();
-      if (serverId != null) {
-        final p = await SharedPreferences.getInstance();
-        await p.setString('google_client_id', serverId);
-        _clientIdCtrl.text = serverId;
+      if (serverId == null) {
+        setState(() => _driveMsg = Lang.t('google_not_setup'));
+        return;
       }
+      final p = await SharedPreferences.getInstance();
+      await p.setString('google_client_id', serverId);
       final email = await _drive.connect();
       setState(() => _driveMsg = Lang.t('drive_connected_msg').replaceAll('{email}', email));
       // গুগল কানেক্ট হলো — সার্ভারে জানাও (প্যানেলে দেখাতে)।
@@ -716,16 +697,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ? Lang.t('last_backup_none')
               : Lang.t('last_backup').replaceAll('{info}', '$_lastBackup${_queued ? '  • ${Lang.t('backup_queued')}' : ''}')),
         ),
-        TextField(
-          controller: _clientIdCtrl,
-          decoration: InputDecoration(
-            labelText: Lang.t('client_id_label'),
-            hintText: 'xxxxx.apps.googleusercontent.com',
-            border: const OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 8),
-        FilledButton(onPressed: _saveClientId, child: Text(Lang.t('save_client_id'))),
         const SizedBox(height: 8),
         Row(children: [
           Expanded(
@@ -885,18 +856,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           trailing: const Icon(Icons.open_in_new),
           onTap: () => AppPermissions.openAppSettings(),
         ),
-        // ৮. সার্ভার (API URL)
-        const Divider(height: 32),
-        _sectionTitle(Lang.t('server')),
-        TextField(
-          controller: _serverCtrl,
-          decoration: InputDecoration(labelText: Lang.t('server_url'), border: const OutlineInputBorder()),
-        ),
-        const SizedBox(height: 8),
-        FilledButton(onPressed: _saveServerUrl, child: Text(Lang.t('save_server_url'))),
-        Text(
-          Lang.t('server_note'),
-          style: const TextStyle(fontSize: 13, color: Colors.grey)),
         // JSON এক্সপোর্ট/ইমপোর্ট
         const Divider(height: 32),
         _sectionTitle(Lang.t('json_export_import')),
