@@ -1,5 +1,7 @@
 // হিসাব ঘর — ছোট ইউনিট টেস্ট (বাংলা সংখ্যা/টাকা ফরম্যাট, ফোর্স আপডেটের সংস্করণ তুলনা)।
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hisab_ghor/api.dart';
+import 'package:hisab_ghor/certificate_screen.dart';
 import 'package:hisab_ghor/models.dart';
 import 'package:hisab_ghor/score.dart';
 import 'package:hisab_ghor/sms_payment.dart';
@@ -390,5 +392,77 @@ void main() {
     expect(s!.score, greaterThanOrEqualTo(45));
     expect(s.totalPaid, 500);
     expect(s.overdueDays, 37);
+  });
+
+  test('দোকান কোড normalize — ড্যাশ/ছোট হাত/ফাঁকা সব এক', () {
+    expect(normalizeShopCode('HG-4821'), 'HG-4821');
+    expect(normalizeShopCode('hg4821'), 'HG-4821');
+    expect(normalizeShopCode('HG 4821'), 'HG-4821');
+    expect(normalizeShopCode('  hg-4821  '), 'HG-4821');
+    expect(normalizeShopCode('HG-482'), isNull);
+    expect(normalizeShopCode('HG-48212'), isNull);
+    expect(normalizeShopCode(''), isNull);
+    expect(normalizeShopCode('HG-ABCD'), isNull);
+  });
+
+  test('ভেরিফাইড হতে বাকি মাস — টানা ব্যবহার (streak) শুরু থেকে', () {
+    final now = DateTime.now();
+    // ২০০ দিনের বেশি টানা ব্যবহার — ৬ মাস পূর্ণ।
+    final old = AppUser(
+        id: 's1',
+        name: 'দোকান',
+        phone: '01700000000',
+        role: 'shopkeeper',
+        usageStreakStart:
+            now.subtract(const Duration(days: 200)).toIso8601String());
+    expect(old.monthsToVerified, 0);
+    // প্রায় ১ মাস টানা ব্যবহার — আর ৫ মাস।
+    final recent = AppUser(
+        id: 's2',
+        name: 'দোকান',
+        phone: '01700000001',
+        role: 'shopkeeper',
+        usageStreakStart:
+            now.subtract(const Duration(days: 40)).toIso8601String());
+    expect(recent.monthsToVerified, 5);
+    // streak না থাকলে অ্যাকাউন্ট খোলার দিন থেকে।
+    final noStreak = AppUser(
+        id: 's3',
+        name: 'দোকান',
+        phone: '01700000002',
+        role: 'shopkeeper',
+        createdAt: now.subtract(const Duration(days: 40)).toIso8601String());
+    expect(noStreak.monthsToVerified, 5);
+    // কিছুই না থাকলে ৬ মাস।
+    const fresh = AppUser(
+        id: 's4', name: 'দোকান', phone: '01700000003', role: 'shopkeeper');
+    expect(fresh.monthsToVerified, 6);
+  });
+
+  test('AppUser দোকান কোড / ভেরিফাইড JSON রাউন্ড-ট্রিপ', () {
+    const u = AppUser(
+        id: 's1',
+        name: 'দোকান',
+        phone: '01700000000',
+        role: 'shopkeeper',
+        shopCode: 'HG-4821',
+        isVerified: true,
+        verifiedAt: '2026-12-08T00:00:00.000Z',
+        usageStreakStart: '2026-06-01T00:00:00.000Z');
+    final back = AppUser.fromJson(u.toJson());
+    expect(back.shopCode, 'HG-4821');
+    expect(back.isVerified, true);
+    expect(back.verifiedAt, '2026-12-08T00:00:00.000Z');
+    expect(back.usageStreakStart, '2026-06-01T00:00:00.000Z');
+  });
+
+  test('সার্টিফিকেট নং', () {
+    expect(certificateNumber(shopCode: 'HG-4821', verifiedDate: DateTime(2026, 12, 8)), 'HG-2026-4821');
+    expect(certificateNumber(shopCode: 'hg-4821', verifiedDate: DateTime(2027, 1, 5)), 'HG-2027-4821');
+    expect(certificateNumber(shopCode: null, verifiedDate: DateTime(2026, 6, 1)), 'HG-2026-0000');
+  });
+
+  test('বাংলা লম্বা তারিখ', () {
+    expect(bnLongDate(DateTime(2026, 12, 8)), '৮ ডিসেম্বর ২০২৬');
   });
 }
