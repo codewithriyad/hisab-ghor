@@ -1,16 +1,21 @@
 package com.swaptech.hisabghor
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.provider.Telephony
 import android.telephony.SmsManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 /// নেটিভ SMS চ্যানেল — "hisabghor/sms"।
 /// pub.dev-এর SMS প্লাগইনগুলো (another_telephony, flutter_sms,
@@ -25,8 +30,12 @@ import io.flutter.plugin.common.MethodChannel
 ///   মেসেজ multipart-এ ভাগ করে)
 class MainActivity : FlutterActivity() {
     private val channelName = "hisabghor/sms"
+    private val installChannelName = "hisabghor/install"
+    private val permChannelName = "hisabghor/permissions"
     private val permRequestCode = 9001
+    private val genericPermRequestCode = 9002
     private var pendingPermResult: MethodChannel.Result? = null
+    private var pendingGenericPermResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -90,6 +99,128 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        // --- ইন-অ্যাপ আপডেটের ইনস্টল চ্যানেল — "hisabghor/install"।
+        // ota_update প্লাগইন সরানো হয়েছে: ওটা FileProvider ম্যানিফেস্টে
+        // না থাকায় ডাউনলোডের পর getUriForFile() ক্র্যাশ করত (অ্যাপ
+        // বন্ধ হয়ে যেত, ইনস্টলের পর্দা আসত না)। এখন নিজের কোড:
+        // ডাউনলোড Dart-এ (HttpClient), ইনস্টল intent এখানে — সব
+        // try/catch-এর ভেতরে, তাই নীরবে মরবে না।
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, installChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    // Android 8+ — "অজানা অ্যাপ ইনস্টল" চালু আছে কি না।
+                    // API 26-এর নিচে এমন সেটিং নেই — সবসময় true।
+                    "canInstall" -> {
+                        val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            packageManager.canRequestPackageInstalls()
+                        } else {
+                            true
+                        }
+                        result.success(ok)
+                    }
+                    // "অজানা অ্যাপ ইনস্টল"-এর সিস্টেম সেটিংস খোলো।
+                    "openInstallSettings" -> {
+                        try {
+                            val intent = Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:$packageName")
+                            )
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("SETTINGS_FAILED", e.message, null)
+                        }
+                    }
+                    // ডাউনলোড করা APK রাখার পথ (অ্যাপের external files)।
+                    "apkFilePath" -> {
+                        val dir = getExternalFilesDir("updates")
+                        dir?.mkdirs()
+                        result.success(File(dir, "hisab-ghor.apk").absolutePath)
+                    }
+                    // ডাউনলোড করা APK-র ইনস্টল intent চালাও।
+                    // true = intent শুরু হয়েছে; false = শুরু হয়নি
+                    // (ফাইল নেই বা intent ছোড়া যায়নি)।
+                    "installApk" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        try {
+                            val file = File(path)
+                            if (!file.exists()) {
+                                result.success(false)
+                            } else {
+                                val uri = FileProvider.getUriForFile(
+                                    this,
+                                    "$packageName.hisabghor_fileprovider",
+                                    file
+                                )
+                                val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+                                    data = uri
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                startActivity(intent)
+                                result.success(true)
+                            }
+                        } catch (e: Exception) {
+                            result.success(false)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        // --- সাধারণ রানটাইম পারমিশন চ্যানেল — "hisabghor/permissions"।
+        // শুরুর পারমিশন স্ক্রিন + Settings-এর "পারমিশন" থেকে ব্যবহৃত হয়।
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, permChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "hasPermissions" -> {
+                        val perms = call.argument<List<String>>("permissions")
+                            ?: emptyList()
+                        result.success(perms.all { hasPermission(it) })
+                    }
+                    "requestPermissions" -> {
+                        val wanted = call.argument<List<String>>("permissions")
+                            ?: emptyList()
+                        val missing = wanted.filter { !hasPermission(it) }
+                        if (missing.isEmpty()) {
+                            result.success(true)
+                        } else {
+                            pendingGenericPermResult = result
+                            ActivityCompat.requestPermissions(
+                                this,
+                                missing.toTypedArray(),
+                                genericPermRequestCode
+                            )
+                        }
+                    }
+                    // ছবি/গ্যালারির পারমিশন Android সংস্করণ অনুযায়ী
+                    // (13+ এ READ_MEDIA_IMAGES, তার নিচে READ_EXTERNAL_STORAGE)।
+                    "photoPermission" -> {
+                        result.success(
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                Manifest.permission.READ_MEDIA_IMAGES
+                            } else {
+                                Manifest.permission.READ_EXTERNAL_STORAGE
+                            }
+                        )
+                    }
+                    // অ্যাপের সিস্টেম সেটিংস পাতা খোলো (পারমিশন বদলাতে)।
+                    "openAppSettings" -> {
+                        try {
+                            val intent = Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:$packageName")
+                            )
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("SETTINGS_FAILED", e.message, null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     private fun hasPermission(perm: String) =
@@ -106,6 +237,11 @@ class MainActivity : FlutterActivity() {
                 grantResults.all { it == PackageManager.PERMISSION_GRANTED }
             pendingPermResult?.success(granted)
             pendingPermResult = null
+        } else if (requestCode == genericPermRequestCode) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+            pendingGenericPermResult?.success(granted)
+            pendingGenericPermResult = null
         }
     }
 
