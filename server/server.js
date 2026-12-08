@@ -83,6 +83,8 @@ async function initDb() {
     ALTER TABLE ledger ADD COLUMN IF NOT EXISTS payment_method TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS shop_address TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS address TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMPTZ;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS is_blocked BOOLEAN NOT NULL DEFAULT FALSE;
     CREATE TABLE IF NOT EXISTS expenses (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       shopkeeper_id UUID REFERENCES users(id),
@@ -100,6 +102,8 @@ const userJson = (u) => ({
   shopkeeper_id: u.shopkeeper_id, shop_name: u.shop_name,
   shop_address: u.shop_address || null,
   address: u.address || null,
+  last_active_at: u.last_active_at instanceof Date ? u.last_active_at.toISOString() : (u.last_active_at || null),
+  is_blocked: !!u.is_blocked,
   created_at: u.created_at instanceof Date ? u.created_at.toISOString() : (u.created_at || null),
 });
 
@@ -124,15 +128,32 @@ const expenseJson = (e) => ({
 });
 
 // ---------- Auth ----------
-function auth(req, res, next) {
+// প্রত্যেক authenticated রিকোয়েস্টে ইউজারের last_active_at আপডেট হয়,
+// তবে ৫ মিনিটের মধ্যে আবার লেখা হয় না। ব্লক করা অ্যাকাউন্টের
+// টোকেন এখানেই 403 পায় — পুরনো টোকেন দিয়েও আর ঢুকতে পারে না।
+async function auth(req, res, next) {
   const h = req.headers.authorization || '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : null;
   if (!token) return res.status(401).json({ error: 'লগইন প্রয়োজন' });
+  let payload;
   try {
-    req.user = jwt.verify(token, JWT_SECRET);
-    next();
+    payload = jwt.verify(token, JWT_SECRET);
   } catch {
     return res.status(401).json({ error: 'সেশন শেষ — আবার লগইন করুন' });
+  }
+  try {
+    const { rows } = await pool.query(
+      'SELECT id, role, is_blocked FROM users WHERE id=$1', [payload.id]);
+    if (!rows.length) return res.status(401).json({ error: 'ব্যবহারকারী পাওয়া যায়নি' });
+    if (rows[0].is_blocked) return res.status(403).json({ error: 'অ্যাকাউন্ট বন্ধ আছে' });
+    req.user = payload;
+    pool.query(
+      `UPDATE users SET last_active_at = now() WHERE id=$1
+       AND (last_active_at IS NULL OR last_active_at < now() - interval '5 minutes')`,
+      [payload.id]).catch(() => {});
+    next();
+  } catch (e) {
+    return res.status(500).json({ error: 'সার্ভার ত্রুটি' });
   }
 }
 
@@ -189,6 +210,7 @@ app.post('/api/auth/login', async (req, res) => {
   const ok = await bcrypt.compare(String(pin), rows[0].pin_hash);
   if (!ok) return res.status(401).json({ error: 'মোবাইল নম্বর বা পিন ভুল' });
   const user = rows[0];
+  if (user.is_blocked) return res.status(403).json({ error: 'অ্যাকাউন্ট বন্ধ আছে' });
   const token = jwt.sign({ id: user.id, phone: user.phone, role: user.role }, JWT_SECRET, { expiresIn: '30d' });
   res.json({ token, user: userJson(user) });
 });
@@ -525,6 +547,210 @@ app.delete('/api/expenses/:id', auth, async (req, res) => {
   }
   await pool.query('DELETE FROM expenses WHERE id=$1', [req.params.id]);
   res.json({ ok: true });
+});
+
+// ---------- মালিক প্যানেল (root-only) ----------
+// আজকের তারিখ Asia/Dhaka অনুযায়ী — সার্ভার UTC-তে চললেও "আজ" মানে ঢাকার আজ।
+const dhakaToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
+
+app.get('/api/owner/stats', auth, requireRole('root'), async (req, res) => {
+  const today = dhakaToday();
+  const [shops, customers, totals, todayTotals, perShop] = await Promise.all([
+    pool.query(`SELECT COUNT(*)::int AS n FROM users WHERE role='shopkeeper'`),
+    pool.query(`SELECT COUNT(*)::int AS n FROM users WHERE role='customer'`),
+    pool.query(
+      `SELECT COALESCE(SUM(CASE WHEN type='baki' THEN amount ELSE 0 END),0) AS b,
+              COALESCE(SUM(CASE WHEN type='joma' THEN amount ELSE 0 END),0) AS j FROM ledger`),
+    pool.query(
+      `SELECT COALESCE(SUM(CASE WHEN type='baki' THEN amount ELSE 0 END),0) AS b,
+              COALESCE(SUM(CASE WHEN type='joma' THEN amount ELSE 0 END),0) AS j,
+              COUNT(*)::int AS c FROM ledger WHERE date=$1`, [today]),
+    pool.query(
+      `SELECT u.id AS shopkeeper_id, u.name AS shopkeeper_name, u.shop_name,
+              COUNT(DISTINCT c.id)::int AS customers,
+              COALESCE(SUM(CASE WHEN l.type='baki' THEN l.amount ELSE 0 END),0) AS total_baki,
+              COALESCE(SUM(CASE WHEN l.type='joma' THEN l.amount ELSE 0 END),0) AS total_joma
+       FROM users u
+       LEFT JOIN users c ON c.role='customer' AND c.shopkeeper_id=u.id
+       LEFT JOIN ledger l ON l.customer_id=c.id
+       WHERE u.role='shopkeeper'
+       GROUP BY u.id, u.name, u.shop_name
+       ORDER BY u.shop_name NULLS LAST, u.name`),
+  ]);
+  res.json({
+    shopkeepers: shops.rows[0].n,
+    customers: customers.rows[0].n,
+    total_baki: Number(totals.rows[0].b),
+    total_joma: Number(totals.rows[0].j),
+    today: { baki: Number(todayTotals.rows[0].b), joma: Number(todayTotals.rows[0].j), count: todayTotals.rows[0].c },
+    shops: perShop.rows.map(r => ({
+      shopkeeper_id: r.shopkeeper_id, shopkeeper_name: r.shopkeeper_name,
+      shop_name: r.shop_name, customers: r.customers,
+      total_baki: Number(r.total_baki), total_joma: Number(r.total_joma),
+    })),
+  });
+});
+
+// সব ইউজার: লাস্ট এন্ট্রি, লাস্ট অ্যাকটিভ, বাকি, এন্ট্রি সংখ্যা, ব্লক অবস্থা।
+// কাস্টমারের লাস্ট এন্ট্রি = তার customer_id-র MAX(created_at);
+// দোকানদারের লাস্ট এন্ট্রি = তার দোকানের MAX(created_at)।
+app.get('/api/owner/users', auth, requireRole('root'), async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  const args = [];
+  let where = '';
+  if (q) { args.push('%' + q + '%'); where = `WHERE (u.name ILIKE $1 OR u.phone ILIKE $1)`; }
+  const { rows } = await pool.query(
+    `SELECT u.id, u.name, u.phone, u.role, u.shop_name, u.shopkeeper_id, u.created_at,
+            u.last_active_at, u.is_blocked,
+            (SELECT MAX(l.created_at) FROM ledger l WHERE l.customer_id = u.id) AS last_entry_cust,
+            (SELECT MAX(l.created_at) FROM ledger l JOIN users c ON c.id = l.customer_id WHERE c.shopkeeper_id = u.id) AS last_entry_shop,
+            (SELECT COUNT(*)::int FROM ledger l WHERE l.customer_id = u.id) AS entries_count,
+            (SELECT COALESCE(SUM(CASE WHEN l.type='baki' THEN l.amount ELSE 0 END),0)
+                    - COALESCE(SUM(CASE WHEN l.type='joma' THEN l.amount ELSE 0 END),0)
+             FROM ledger l WHERE l.customer_id = u.id) AS balance
+     FROM users u ${where} ORDER BY u.role, u.name`,
+    args);
+  res.json({ users: rows.map(r => {
+    const lastEntry = r.role === 'shopkeeper' ? r.last_entry_shop : r.last_entry_cust;
+    return {
+      id: r.id, name: r.name, phone: r.phone, role: r.role,
+      shop_name: r.shop_name, shopkeeper_id: r.shopkeeper_id,
+      created_at: r.created_at ? r.created_at.toISOString() : null,
+      last_active_at: r.last_active_at ? r.last_active_at.toISOString() : null,
+      last_entry_at: lastEntry ? lastEntry.toISOString() : null,
+      entries_count: r.entries_count, balance: Number(r.balance || 0),
+      is_blocked: !!r.is_blocked,
+    };
+  }) });
+});
+
+// সব লেনদেন: দোকান/তারিখ/নাম-নম্বর ফিল্টার, নতুন প্রথমে, সর্বোচ্চ ৫০০টি।
+app.get('/api/owner/entries', auth, requireRole('root'), async (req, res) => {
+  const { shopkeeper_id, from, to, q } = req.query;
+  const conds = [];
+  const args = [];
+  if (shopkeeper_id) { args.push(shopkeeper_id); conds.push(`c.shopkeeper_id = $${args.length}`); }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(from || ''))) { args.push(from); conds.push(`l.date >= $${args.length}`); }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(to || ''))) { args.push(to); conds.push(`l.date <= $${args.length}`); }
+  if (q && String(q).trim()) { args.push('%' + String(q).trim() + '%'); conds.push(`(c.name ILIKE $${args.length} OR c.phone ILIKE $${args.length})`); }
+  const where = conds.length ? 'WHERE ' + conds.join(' AND ') : '';
+  const { rows } = await pool.query(
+    `SELECT l.id, l.type, l.amount, l.date, l.note, l.payment_method, l.created_at,
+            c.name AS customer_name, c.phone AS customer_phone,
+            s.name AS shopkeeper_name, s.shop_name,
+            cb.name AS created_by_name
+     FROM ledger l
+     JOIN users c ON c.id = l.customer_id
+     LEFT JOIN users s ON s.id = c.shopkeeper_id
+     LEFT JOIN users cb ON cb.id = l.created_by
+     ${where}
+     ORDER BY l.created_at DESC
+     LIMIT 500`, args);
+  res.json({ entries: rows.map(r => ({
+    id: r.id, type: r.type, amount: Number(r.amount),
+    date: r.date instanceof Date ? r.date.toISOString().slice(0, 10) : r.date,
+    note: r.note || '', payment_method: r.payment_method || null,
+    created_at: r.created_at ? r.created_at.toISOString() : null,
+    customer_name: r.customer_name, customer_phone: r.customer_phone,
+    shopkeeper_name: r.shopkeeper_name, shop_name: r.shop_name,
+    created_by_name: r.created_by_name,
+  })) });
+});
+
+// বকেয়া বেশি কাস্টমার: বাকি > ০, বেশি প্রথমে, সর্বোচ্চ ৫০ জন।
+app.get('/api/owner/defaulters', auth, requireRole('root'), async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT u.id, u.name, u.phone, s.shop_name,
+            COALESCE(SUM(CASE WHEN l.type='baki' THEN l.amount ELSE 0 END),0)
+            - COALESCE(SUM(CASE WHEN l.type='joma' THEN l.amount ELSE 0 END),0) AS balance,
+            MAX(l.created_at) AS last_entry_at
+     FROM users u
+     JOIN ledger l ON l.customer_id = u.id
+     LEFT JOIN users s ON s.id = u.shopkeeper_id
+     WHERE u.role='customer'
+     GROUP BY u.id, u.name, u.phone, s.shop_name
+     HAVING COALESCE(SUM(CASE WHEN l.type='baki' THEN l.amount ELSE 0 END),0)
+            - COALESCE(SUM(CASE WHEN l.type='joma' THEN l.amount ELSE 0 END),0) > 0
+     ORDER BY balance DESC
+     LIMIT 50`);
+  res.json({ defaulters: rows.map(r => ({
+    id: r.id, name: r.name, phone: r.phone, shop_name: r.shop_name,
+    balance: Number(r.balance),
+    last_entry_at: r.last_entry_at ? r.last_entry_at.toISOString() : null,
+  })) });
+});
+
+// অ্যাকাউন্ট বন্ধ/চালু: মালিকের অ্যাকাউন্ট বন্ধ করা যায় না, নিজেরটাও না।
+app.put('/api/owner/users/:id/block', auth, requireRole('root'), async (req, res) => {
+  const blocked = req.body?.blocked === true;
+  const { rows } = await pool.query('SELECT * FROM users WHERE id=$1', [req.params.id]);
+  if (!rows.length) return res.status(404).json({ error: 'ব্যবহারকারী পাওয়া যায়নি' });
+  const t = rows[0];
+  if (t.role === 'root') return res.status(400).json({ error: 'মালিকের অ্যাকাউন্ট বন্ধ করা যায় না' });
+  if (t.id === req.user.id) return res.status(400).json({ error: 'নিজের অ্যাকাউন্ট বন্ধ করা যায় না' });
+  await pool.query('UPDATE users SET is_blocked=$1 WHERE id=$2', [blocked, req.params.id]);
+  res.json({ ok: true, is_blocked: blocked });
+});
+
+// মাসিক রিপোর্ট (সব দোকান): মোট বাকি/জমা/নিট/লেনদেন + দোকানভিত্তিক ভাগ।
+app.get('/api/owner/report', auth, requireRole('root'), async (req, res) => {
+  const m = String(req.query.month || '');
+  if (!/^\d{4}-\d{2}$/.test(m)) return res.status(400).json({ error: 'মাস YYYY-MM হতে হবে' });
+  const [y, mo] = m.split('-').map(Number);
+  const from = `${m}-01`;
+  const nextY = mo === 12 ? y + 1 : y;
+  const nextM = mo === 12 ? 1 : mo + 1;
+  const to = `${nextY}-${String(nextM).padStart(2, '0')}-01`;
+  const totals = await pool.query(
+    `SELECT COALESCE(SUM(CASE WHEN type='baki' THEN amount ELSE 0 END),0) AS b,
+            COALESCE(SUM(CASE WHEN type='joma' THEN amount ELSE 0 END),0) AS j,
+            COUNT(*)::int AS c FROM ledger WHERE date >= $1 AND date < $2`, [from, to]);
+  const perShop = await pool.query(
+    `SELECT s.id AS shopkeeper_id, s.name AS shopkeeper_name, s.shop_name,
+            COALESCE(SUM(CASE WHEN l.type='baki' THEN l.amount ELSE 0 END),0) AS baki,
+            COALESCE(SUM(CASE WHEN l.type='joma' THEN l.amount ELSE 0 END),0) AS joma,
+            COUNT(l.id)::int AS count
+     FROM ledger l JOIN users c ON c.id = l.customer_id
+     LEFT JOIN users s ON s.id = c.shopkeeper_id
+     WHERE l.date >= $1 AND l.date < $2
+     GROUP BY s.id, s.name, s.shop_name
+     ORDER BY baki DESC`, [from, to]);
+  res.json({
+    month: m,
+    total_baki: Number(totals.rows[0].b),
+    total_joma: Number(totals.rows[0].j),
+    net: Number(totals.rows[0].b) - Number(totals.rows[0].j),
+    count: totals.rows[0].c,
+    shops: perShop.rows.map(r => ({
+      shopkeeper_id: r.shopkeeper_id, shopkeeper_name: r.shopkeeper_name, shop_name: r.shop_name,
+      total_baki: Number(r.baki), total_joma: Number(r.joma), count: r.count,
+    })),
+  });
+});
+
+// সব লেনদেনের CSV ডাউনলোড (BOM সহ — Excel-এ বাংলা ঠিক দেখায়)।
+app.get('/api/owner/export', auth, requireRole('root'), async (req, res) => {
+  if (req.query.format !== 'csv') return res.status(400).json({ error: 'format=csv দিন' });
+  const { rows } = await pool.query(
+    `SELECT l.date, l.type, l.amount, l.note, l.payment_method, l.created_at,
+            c.name AS customer_name, c.phone AS customer_phone,
+            s.shop_name
+     FROM ledger l
+     JOIN users c ON c.id = l.customer_id
+     LEFT JOIN users s ON s.id = c.shopkeeper_id
+     ORDER BY l.date DESC, l.created_at DESC`);
+  const pm = { cash: 'ক্যাশ', bkash: 'বিকাশ', nagad: 'নগদ' };
+  const cell = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const lines = ['তারিখ,দোকান,কাস্টমার,ফোন,ধরন,পরিমাণ,মাধ্যম,নোট'];
+  for (const r of rows) {
+    const d = r.date instanceof Date ? r.date.toISOString().slice(0, 10) : r.date;
+    lines.push([d, r.shop_name || '', r.customer_name, r.customer_phone,
+      r.type === 'baki' ? 'বাকি' : 'জমা', Number(r.amount),
+      pm[r.payment_method] || '', r.note || ''].map(cell).join(','));
+  }
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="hisab-ghor-ledger-${dhakaToday()}.csv"`);
+  res.send('\uFEFF' + lines.join('\r\n'));
 });
 
 // ---------- Dashboard / Backup ----------
