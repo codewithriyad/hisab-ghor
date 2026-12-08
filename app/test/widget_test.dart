@@ -459,6 +459,38 @@ void main() {
     expect(back.usageStreakStart, '2026-06-01T00:00:00.000Z');
   });
 
+  test('AppUser প্রোফাইল ছবির URL রাউন্ড-ট্রিপ', () {
+    // সার্ভার userJson-এ photo_url দেয় (ছবি থাকলে), নাহলে null।
+    final u = AppUser.fromJson({
+      'id': 'c1',
+      'name': 'সাকিব',
+      'phone': '01725478288',
+      'role': 'customer',
+      'photo_url': '/api/users/c1/photo',
+      'has_photo': true,
+    });
+    expect(u.photoUrl, '/api/users/c1/photo');
+    expect(AppUser.fromJson(u.toJson()).photoUrl, '/api/users/c1/photo');
+    // ছবি না থাকলে null — অবতারে প্রথম অক্ষর দেখাবে।
+    const noPhoto = AppUser(
+        id: 'c2', name: 'রহিম', phone: '01700000000', role: 'customer');
+    expect(noPhoto.photoUrl, isNull);
+    expect(AppUser.fromJson(noPhoto.toJson()).photoUrl, isNull);
+    // copyWithPhoto শুধু ছবি বদলায়, বাকি সব একই থাকে।
+    final changed = noPhoto.copyWithPhoto('/api/users/c2/photo');
+    expect(changed.photoUrl, '/api/users/c2/photo');
+    expect(changed.name, 'রহিম');
+    expect(changed.copyWithPhoto(null).photoUrl, isNull);
+  });
+
+  test('প্রোফাইল ছবির URL বানানো (ApiClient)', () {
+    final api = ApiClient();
+    expect(api.profilePhotoUrl('c1'),
+        'https://hisabghor.swaptechbd.com/api/users/c1/photo');
+    expect(api.proofImageUrl('e1'),
+        'https://hisabghor.swaptechbd.com/api/entries/e1/proof');
+  });
+
   test('সার্টিফিকেট নং', () {
     expect(certificateNumber(shopCode: 'HG-4821', verifiedDate: DateTime(2026, 12, 8)), 'HG-2026-4821');
     expect(certificateNumber(shopCode: 'hg-4821', verifiedDate: DateTime(2027, 1, 5)), 'HG-2027-4821');
