@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 import 'lang.dart';
 import 'notify_service.dart';
+import 'sms_service.dart';
 
 /// প্রতিদিন রাত ১২টা (০০:০০, Asia/Dhaka) অটো-ব্যাকআপ।
 /// WorkManager-এর periodic task দিনে একবার চলে; আসল ০০:০০ সময়টি
@@ -21,12 +22,22 @@ const String backupTaskUnique = 'hisab-ghor-daily-backup-00-00';
 const String notifyTaskName = 'hisab-ghor-notify-check';
 const String notifyTaskUnique = 'hisab-ghor-notify-check-15m';
 
+/// অটো রিমাইন্ডারের দিন-চেক — প্রতিদিন একবার। ব্যাকগ্রাউন্ড টাস্ক
+/// শুধু "আজ দিন" কি না দেখে জানান দেয়; আসল SMS পাঠানো ফোরগ্রাউন্ডে
+/// এক চাপে হয় (ব্যাকগ্রাউন্ড থেকে SMS পাঠানো নির্ভরযোগ্য নয়)।
+const String autoRemindTaskName = 'hisab-ghor-auto-remind';
+const String autoRemindTaskUnique = 'hisab-ghor-auto-remind-daily';
+
 @pragma('vm:entry-point')
 void backupCallbackDispatcher() {
   Workmanager().executeTask((task, inputData) async {
     try {
       // নতুন এন্ট্রির নোটিফিকেশন চেক (শুধু দোকানদার, Settings থেকে বন্ধ করা যায়)।
       if (task == notifyTaskName) return await checkNewEntries();
+      // অটো রিমাইন্ডারের দিন-চেক — আজ দিন হলে জানান দাও।
+      if (task == autoRemindTaskName) {
+        return await AutoRemind.checkDueInBackground();
+      }
       if (task != backupTaskName) return true;
       final prefs = await SharedPreferences.getInstance();
       final dir = await getApplicationDocumentsDirectory();
@@ -94,6 +105,19 @@ class BackupScheduler {
       notifyTaskName,
       frequency: const Duration(minutes: 15),
       constraints: Constraints(networkType: NetworkType.connected),
+      existingWorkPolicy: ExistingPeriodicWorkPolicy.replace,
+    );
+  }
+
+  /// অটো রিমাইন্ডারের দিন-চেক (প্রতিদিন একবার)।
+  /// নোটিফিকেশন চেকের মতোই: টাস্ক সবসময় চলে, ভিতরে Settings-এর
+  /// সুইচ দেখে আজ দিন কি না ঠিক করে — বন্ধ থাকলে চুপ থাকে।
+  static Future<void> scheduleAutoRemind() async {
+    if (!Platform.isAndroid && !Platform.isIOS) return;
+    await Workmanager().registerPeriodicTask(
+      autoRemindTaskUnique,
+      autoRemindTaskName,
+      frequency: const Duration(hours: 24),
       existingWorkPolicy: ExistingPeriodicWorkPolicy.replace,
     );
   }

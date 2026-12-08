@@ -46,6 +46,26 @@ class NotifyService {
     );
   }
 
+  /// অটো রিমাইন্ডারের দিন — অ্যাপ খুলে এক চাপে পাঠাতে বলো।
+  /// SMS এখান থেকে পাঠানো হয় না, শুধু জানান দেওয়া হয়।
+  static Future<void> showAutoRemindDue() async {
+    await init();
+    await _plugin.show(
+      id: 1003,
+      title: Lang.t('auto_remind_notify_title'),
+      body: Lang.t('auto_remind_notify_body'),
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(
+          'hisab-ghor-entries',
+          Lang.t('notify_channel'),
+          channelDescription: Lang.t('notify_channel_desc'),
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+      ),
+    );
+  }
+
   static Future<void> showNewEntries(
       List<LedgerEntry> fresh, String shopName) async {
     await init();

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 import 'api.dart';
 import 'backup_scheduler.dart';
+import 'day_close_screen.dart';
 import 'drive_backup.dart';
 import 'expense_screen.dart';
 import 'lang.dart';
@@ -25,6 +26,8 @@ void main() async {
       await BackupScheduler.scheduleDaily(enabled: true);
       // নতুন এন্ট্রির নোটিফিকেশন চেক (প্রতি ১৫ মিনিট)।
       await BackupScheduler.scheduleNotify(enabled: true);
+      // অটো রিমাইন্ডারের দিন-চেক (প্রতিদিন) — সুইচ বন্ধ থাকলে ভিতরে চুপ থাকে।
+      await BackupScheduler.scheduleAutoRemind();
     } catch (_) {}
   }
   runApp(const HisabGhorApp());
@@ -327,6 +330,16 @@ class _HomeScreenState extends State<HomeScreen> {
               onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => ExpenseScreen(api: api, me: me)),
+              ),
+            ),
+          if (me.isShopkeeper)
+            IconButton(
+              iconSize: 30,
+              icon: const Icon(Icons.account_balance_wallet),
+              tooltip: Lang.t('day_close_title'),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => DayCloseScreen(api: api, me: me)),
               ),
             ),
           if (!me.isOwner)

@@ -11,6 +11,9 @@ import 'local_db.dart';
 import 'models.dart';
 import 'pdf_share.dart';
 import 'printable_views.dart';
+import 'qr_card.dart';
+import 'score.dart';
+import 'sms_service.dart';
 import 'utils.dart';
 
 void snack(BuildContext c, String m) =>
@@ -977,6 +980,8 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
   Set<String> _hasTx = {};
   // সবচেয়ে পুরনো বাকির তারিখ — ৩০ দিনের বেশি হলে "পুরনো বকেয়া" চিহ্ন।
   Map<String, DateTime?> _oldestBaki = {};
+  // আচরণ স্কোর — লেজার ইতিহাস থেকে (টাইলে চিপ + বিস্তারিতে কার্ড)।
+  Map<String, CustomerScore?> _scores = {};
   String _q = '';
   // সাজানো: true = বাকি বেশি যাদের তারা উপরে, false = নাম অনুযায়ী।
   bool _sortByDue = true;
@@ -987,6 +992,14 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
   void initState() {
     super.initState();
     _load();
+    // হোম খুললে একবার: SMS-এ ধরা জমা + আজ অটো রিমাইন্ডারের দিন
+    // হলে প্রম্পট (দুটোই শুধু Settings-এ চালু থাকলে দেখায়)।
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await SmsPayments.maybeShow(context, widget.api, widget.me);
+      if (!mounted) return;
+      await AutoRemind.maybePrompt(context, widget.api, widget.me);
+    });
   }
 
   Future<void> _load() async {
@@ -999,6 +1012,7 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
     }
     final totals = <String, Totals>{};
     final oldestBaki = <String, DateTime?>{};
+    final scores = <String, CustomerScore?>{};
     // লোকাল ফলব্যাকের জন্য আজকের হিসাব + লেনদেনের সেট এখানেই জমা করো।
     final localHasTx = <String>{};
     var localTodayB = 0.0, localTodayJ = 0.0;
@@ -1020,6 +1034,7 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
       }
       if (entries.isNotEmpty) localHasTx.add(c.id);
       oldestBaki[c.id] = oldest;
+      scores[c.id] = CustomerScore.compute(entries);
     }
     // পুরো দোকানের মোট — সার্ভার থেকে একবারে; অফলাইনে লোকাল যোগফল।
     Totals shopTotals;
@@ -1051,7 +1066,7 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
       todayCount = localTodayCount;
       hasTx = localHasTx;
     }
-    if (mounted) setState(() { _customers = list; _totals = totals; _oldestBaki = oldestBaki; _shopTotals = shopTotals; _todayTotals = todayTotals; _todayCount = todayCount; _hasTx = hasTx; });
+    if (mounted) setState(() { _customers = list; _totals = totals; _oldestBaki = oldestBaki; _scores = scores; _shopTotals = shopTotals; _todayTotals = todayTotals; _todayCount = todayCount; _hasTx = hasTx; });
   }
 
   /// বাকি আছে এমন কাস্টমার — বাকি বেশি প্রথমে।
@@ -1144,10 +1159,6 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
     _load();
   }
 
-  /// বাকির রিমাইন্ডার — SMS বা WhatsApp-এ তৈরি মেসেজ খুলে দেয়।
-  Future<void> _remind(BuildContext context, AppUser cust, double balance) =>
-      showReminder(context, widget.me, cust, balance);
-
   @override
   Widget build(BuildContext context) {
     final filtered = _customers.where((c) {
@@ -1169,10 +1180,26 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-          child: TextField(
-            decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: Lang.t('search_hint'), border: const OutlineInputBorder()),
-            onChanged: (v) => setState(() => _q = v),
-          ),
+          child: Row(children: [
+            Expanded(
+              child: TextField(
+                decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: Lang.t('search_hint'), border: const OutlineInputBorder()),
+                onChanged: (v) => setState(() => _q = v),
+              ),
+            ),
+            const SizedBox(width: 8),
+            // QR স্ক্যান — কাস্টমারের QR কার্ড স্ক্যান করলে তার হিসাব খুলবে।
+            IconButton(
+              iconSize: 32,
+              icon: const Icon(Icons.qr_code_scanner),
+              tooltip: Lang.t('qr_scan_title'),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => QrScanScreen(api: widget.api, me: widget.me)),
+              ).then((_) => _load()),
+            ),
+          ]),
         ),
         // পুরো দোকানের মোট হিসাবের কার্ড (কাস্টমার হোমের সামারি কার্ডের মতো)।
         Padding(
@@ -1290,6 +1317,29 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
                         ),
+                        // আচরণ স্কোর — রঙসহ চিপ (ভালো সবুজ, মোটামুটি কমলা, দেরি লাল)।
+                        if (_scores[cust.id] != null) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                                color: _scores[cust.id]!.labelKey == 'score_good'
+                                    ? Colors.green.shade100
+                                    : _scores[cust.id]!.labelKey == 'score_ok'
+                                        ? Colors.orange.shade100
+                                        : Colors.red.shade100,
+                                borderRadius: BorderRadius.circular(8)),
+                            child: Text(
+                                '${bn('${_scores[cust.id]!.score}')} • ${Lang.t(_scores[cust.id]!.labelKey)}',
+                                style: TextStyle(
+                                    color: _scores[cust.id]!.labelKey == 'score_good'
+                                        ? Colors.green.shade800
+                                        : _scores[cust.id]!.labelKey == 'score_ok'
+                                            ? Colors.orange.shade800
+                                            : Colors.red.shade800,
+                                    fontSize: 13, fontWeight: FontWeight.bold)),
+                          ),
+                        ],
                         if (isOldDue) ...[
                           const SizedBox(width: 6),
                           Container(
@@ -1333,65 +1383,8 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (_) => Scaffold(
-                            appBar: AppBar(
-                              title: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(cust.name,
-                                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                                  InkWell(
-                                    onTap: () => _copyPhone(cust.phone),
-                                    child: Text(bn(cust.phone),
-                                        style: const TextStyle(fontSize: 14)),
-                                  ),
-                                ],
-                              ),
-                              actions: [
-                                IconButton(
-                                  iconSize: 28,
-                                  icon: const Icon(Icons.call),
-                                  tooltip: Lang.t('call_tooltip'),
-                                  onPressed: () => _call(cust.phone),
-                                ),
-                                if (t.balance > 0)
-                                  IconButton(
-                                    iconSize: 28,
-                                    icon: const Icon(Icons.message),
-                                    tooltip: Lang.t('remind_tooltip'),
-                                    onPressed: () => _remind(context, cust, t.balance),
-                                  ),
-                              ],
-                            ),
-                            // যোগ করার বোতাম LedgerView-এর ভিতরেই আছে।
-                            body: Column(children: [
-                              if (t.balance == 0 && _hasTx.contains(cust.id))
-                                Container(
-                                  width: double.infinity,
-                                  margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-                                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-                                  decoration: BoxDecoration(
-                                      color: Colors.green.shade100,
-                                      borderRadius: BorderRadius.circular(12)),
-                                  child: Row(children: [
-                                    Icon(Icons.check_circle, color: Colors.green.shade800),
-                                    const SizedBox(width: 8),
-                                    Text(Lang.t('paid_off'),
-                                        style: TextStyle(color: Colors.green.shade800, fontSize: 16, fontWeight: FontWeight.bold)),
-                                  ]),
-                                ),
-                              if (cust.address != null && cust.address!.isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                                  child: Row(children: [
-                                    const Icon(Icons.location_on, size: 20, color: Colors.grey),
-                                    const SizedBox(width: 6),
-                                    Expanded(child: Text(cust.address!, style: const TextStyle(fontSize: 15))),
-                                  ]),
-                                ),
-                              Expanded(child: LedgerView(api: widget.api, me: widget.me, customer: cust)),
-                            ]),
-                          ),
+                          builder: (_) => CustomerDetailScreen(
+                              api: widget.api, me: widget.me, customer: cust),
                         ),
                       ).then((_) => _load()),
                     );
@@ -1422,4 +1415,190 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
         const SizedBox(height: 4),
         Text(value, style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 20)),
       ]);
+}
+
+// ---------------- কাস্টমারের বিস্তারিত পেজ ----------------
+
+/// কাস্টমারের বিস্তারিত পেজ — লেজার + আচরণ স্কোর কার্ড + QR কার্ড।
+/// দোকানদারের হোমের টাইল আর QR স্ক্যান — দুই জায়গা থেকেই খোলে।
+/// বাকি/লেনদেন/স্কোর এখানেই লোড হয় (লোকাল আগে, তারপর সার্ভার)।
+class CustomerDetailScreen extends StatefulWidget {
+  final ApiClient api;
+  final AppUser me;
+  final AppUser customer;
+  const CustomerDetailScreen(
+      {super.key, required this.api, required this.me, required this.customer});
+  @override
+  State<CustomerDetailScreen> createState() => _CustomerDetailScreenState();
+}
+
+class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
+  double _balance = 0;
+  bool _hasTx = false;
+  CustomerScore? _score;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    List<LedgerEntry> entries;
+    try {
+      entries = await widget.api.listLedger(customerId: widget.customer.id);
+    } catch (_) {
+      entries =
+          await LocalDb.ledgerFor(widget.me, customerId: widget.customer.id);
+    }
+    if (!mounted) return;
+    setState(() {
+      _balance = Totals.fromEntries(entries).balance;
+      _hasTx = entries.isNotEmpty;
+      _score = CustomerScore.compute(entries);
+    });
+  }
+
+  Future<void> _copyPhone(String phone) async {
+    await Clipboard.setData(ClipboardData(text: phone));
+    if (mounted) snack(context, Lang.t('phone_copied'));
+  }
+
+  Future<void> _call(String phone) async {
+    final digits = phone.replaceAll(RegExp(r'[^0-9]'), '');
+    if (!await launchUrl(Uri.parse('tel:$digits'))) {
+      if (mounted) snack(context, Lang.t('msg_app_failed'));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cust = widget.customer;
+    final sc = _score;
+    final scoreColor = sc == null
+        ? Colors.grey
+        : sc.labelKey == 'score_good'
+            ? Colors.green
+            : sc.labelKey == 'score_ok'
+                ? Colors.orange
+                : Colors.red;
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(cust.name,
+                style:
+                    const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            InkWell(
+              onTap: () => _copyPhone(cust.phone),
+              child: Text(bn(cust.phone),
+                  style: const TextStyle(fontSize: 14)),
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            iconSize: 28,
+            icon: const Icon(Icons.qr_code),
+            tooltip: Lang.t('qr_card_title'),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                  builder: (_) => QrCardScreen(
+                      api: widget.api, me: widget.me, customer: cust)),
+            ),
+          ),
+          IconButton(
+            iconSize: 28,
+            icon: const Icon(Icons.call),
+            tooltip: Lang.t('call_tooltip'),
+            onPressed: () => _call(cust.phone),
+          ),
+          if (_balance > 0)
+            IconButton(
+              iconSize: 28,
+              icon: const Icon(Icons.message),
+              tooltip: Lang.t('remind_tooltip'),
+              onPressed: () =>
+                  showReminder(context, widget.me, cust, _balance),
+            ),
+        ],
+      ),
+      // যোগ করার বোতাম LedgerView-এর ভিতরেই আছে।
+      body: Column(children: [
+        if (_balance == 0 && _hasTx)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            padding:
+                const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+            decoration: BoxDecoration(
+                color: Colors.green.shade100,
+                borderRadius: BorderRadius.circular(12)),
+            child: Row(children: [
+              Icon(Icons.check_circle, color: Colors.green.shade800),
+              const SizedBox(width: 8),
+              Text(Lang.t('paid_off'),
+                  style: TextStyle(
+                      color: Colors.green.shade800,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold)),
+            ]),
+          ),
+        // আচরণ স্কোর — সংখ্যা + লেবেল + ছোট ব্যাখ্যা।
+        if (sc != null)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            padding:
+                const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+            decoration: BoxDecoration(
+                color: scoreColor.withOpacity(0.10),
+                borderRadius: BorderRadius.circular(12)),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    Text(Lang.t('score_title'),
+                        style: TextStyle(
+                            color: scoreColor,
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold)),
+                    const SizedBox(width: 8),
+                    Text('${bn('${sc.score}')} • ${Lang.t(sc.labelKey)}',
+                        style: TextStyle(
+                            color: scoreColor,
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold)),
+                  ]),
+                  const SizedBox(height: 6),
+                  if (sc.avgPayDays >= 0)
+                    Text(
+                        Lang.t('score_avg_days').replaceAll(
+                            '{days}', bn('${sc.avgPayDays.round()}')),
+                        style: const TextStyle(fontSize: 15)),
+                  Text(
+                      Lang.t('score_total_paid')
+                          .replaceAll('{amount}', taka(sc.totalPaid)),
+                      style: const TextStyle(fontSize: 15)),
+                ]),
+          ),
+        if (cust.address != null && cust.address!.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Row(children: [
+              const Icon(Icons.location_on, size: 20, color: Colors.grey),
+              const SizedBox(width: 6),
+              Expanded(
+                  child: Text(cust.address!,
+                      style: const TextStyle(fontSize: 15))),
+            ]),
+          ),
+        Expanded(
+            child: LedgerView(
+                api: widget.api, me: widget.me, customer: cust)),
+      ]),
+    );
+  }
 }

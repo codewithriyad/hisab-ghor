@@ -1118,5 +1118,225 @@ class Lang {
       'bn': 'গ্রাহকের ঠিকানা: {address}',
       'en': 'Customer address: {address}',
     },
-  };
+    // --- v1.3.2: SMS অটো-জমা, অটো রিমাইন্ডার, স্কোর, দিনের হিসাব, QR ---
+    'auto_features_section': {
+      'bn': 'স্বয়ংক্রিয় সুবিধা',
+      'en': 'Automation',
+    },
+    'sms_detect_title': {
+      'bn': 'SMS পড়ে জমা ধরা',
+      'en': 'Detect deposits from SMS',
+    },
+    'sms_detect_sub': {
+      'bn': 'বিকাশ/নগদের "টাকা পেয়েছেন" SMS দেখে জমা ধরবে — চালু করলে SMS পড়ার অনুমতি চাইবে',
+      'en': 'Reads bKash/Nagad "money received" SMS to catch deposits — asks for SMS permission when turned on',
+    },
+    'sms_detect_body': {
+      'bn': 'এই SMS-গুলো থেকে জমা পাওয়া গেছে — কোনটা এন্ট্রি করবেন?',
+      'en': 'Deposits found in these SMS — which ones should be recorded?',
+    },
+    'sms_unknown_sender': {
+      'bn': 'অচেনা নম্বর {phone}',
+      'en': 'Unknown number {phone}',
+    },
+    'sms_confirm_joma': {
+      'bn': 'জমা করুন',
+      'en': 'Record deposit',
+    },
+    'sms_payment_saved': {
+      'bn': '{name}র জমা এন্ট্রি হয়েছে',
+      'en': '{name}’s deposit recorded',
+    },
+    'sms_all_done': {
+      'bn': 'সব জমা এন্ট্রি করা হয়েছে',
+      'en': 'All deposits recorded',
+    },
+    'sms_auto_note': {
+      'bn': 'SMS থেকে অটো ধরা জমা',
+      'en': 'Deposit auto-detected from SMS',
+    },
+    'sms_perm_needed': {
+      'bn': 'এই সুবিধার জন্য SMS-এর অনুমতি দিতে হবে',
+      'en': 'SMS permission is needed for this feature',
+    },
+    'auto_remind_title': {
+      'bn': 'অটো রিমাইন্ডার',
+      'en': 'Auto reminder',
+    },
+    'auto_remind_sub': {
+      'bn': 'ঠিক করা দিন-সময়ে বাকি থাকা কাস্টমারদের নিজে SMS পাঠাবে — চালু করলে SMS পাঠানোর অনুমতি চাইবে',
+      'en': 'Sends SMS to customers with due balance on your chosen day and time — asks for SMS permission when turned on',
+    },
+    'auto_remind_days_label': {
+      'bn': 'কোন দিন পাঠাবে',
+      'en': 'Send on which days',
+    },
+    'auto_remind_time_label': {
+      'bn': 'কোন সময় পাঠাবে',
+      'en': 'Send at what time',
+    },
+    'auto_remind_sms_only': {
+      'bn': 'শুধু SMS-এ যাবে — WhatsApp-এ অটো পাঠানো যায় না',
+      'en': 'SMS only — automatic WhatsApp messages are not possible',
+    },
+    'auto_remind_today_title': {
+      'bn': 'আজ অটো রিমাইন্ডারের দিন',
+      'en': 'Auto reminder day today',
+    },
+    'auto_remind_today_body': {
+      'bn': 'আজ {count} জনের বাকি আছে — এখন SMS পাঠাব?',
+      'en': '{count} customers have due balance today — send SMS now?',
+    },
+    'auto_remind_send': {
+      'bn': 'এখনই পাঠান',
+      'en': 'Send now',
+    },
+    'auto_remind_sent': {
+      'bn': '{total} জনের মধ্যে {sent} জনকে SMS পাঠানো হয়েছে',
+      'en': 'SMS sent to {sent} of {total} customers',
+    },
+    'auto_remind_notify_title': {
+      'bn': 'আজ অটো রিমাইন্ডারের দিন',
+      'en': 'Auto reminder day today',
+    },
+    'auto_remind_notify_body': {
+      'bn': 'অ্যাপ খুলে এক চাপে বাকি থাকা কাস্টমারদের SMS পাঠান',
+      'en': 'Open the app to send SMS to customers with due balance in one tap',
+    },
+    'remind_day_min': {
+      'bn': 'অন্তত একটা দিন বেছে রাখতে হবে',
+      'en': 'At least one day must be selected',
+    },
+    'later': {
+      'bn': 'পরে',
+      'en': 'Later',
+    },
+    'score_title': {
+      'bn': 'আচরণ স্কোর',
+      'en': 'Behaviour score',
+    },
+    'score_good': {
+      'bn': 'ভালো',
+      'en': 'Good',
+    },
+    'score_ok': {
+      'bn': 'মোটামুটি',
+      'en': 'Average',
+    },
+    'score_late': {
+      'bn': 'দেরি করে',
+      'en': 'Late payer',
+    },
+    'score_avg_days': {
+      'bn': 'গড়ে {days} দিনে শোধ করে',
+      'en': 'Pays back in {days} days on average',
+    },
+    'score_total_paid': {
+      'bn': 'এ পর্যন্ত {amount} জমা দিয়েছে',
+      'en': 'Has paid {amount} so far',
+    },
+    'day_close_title': {
+      'bn': 'দিনের হিসাব',
+      'en': 'Day close',
+    },
+    'day_baki': {
+      'bn': 'মোট বাকি দেওয়া',
+      'en': 'Total credit given',
+    },
+    'day_joma': {
+      'bn': 'মোট জমা',
+      'en': 'Total deposits',
+    },
+    'day_expense': {
+      'bn': 'খরচ',
+      'en': 'Expenses',
+    },
+    'day_cash_expected': {
+      'bn': 'আজ ক্যাশে পাওয়ার কথা',
+      'en': 'Cash expected today',
+    },
+    'day_counted_cash': {
+      'bn': 'গুনে কত ক্যাশ আছে',
+      'en': 'Cash counted in hand',
+    },
+    'day_matched': {
+      'bn': 'মিলেছে',
+      'en': 'Matched',
+    },
+    'day_short': {
+      'bn': '{amount} কম',
+      'en': '{amount} short',
+    },
+    'day_extra': {
+      'bn': '{amount} বেশি',
+      'en': '{amount} extra',
+    },
+    'qr_card_title': {
+      'bn': 'QR হিসাব কার্ড',
+      'en': 'QR account card',
+    },
+    'qr_card_hint': {
+      'bn': 'দোকানদার এই QR স্ক্যান করলেই আপনার হিসাব খুলবে',
+      'en': 'The shopkeeper can open your ledger by scanning this QR',
+    },
+    'qr_scan_title': {
+      'bn': 'QR স্ক্যান করুন',
+      'en': 'Scan QR',
+    },
+    'qr_scan_hint': {
+      'bn': 'কাস্টমারের QR কার্ড ক্যামেরার সামনে ধরুন',
+      'en': 'Hold the customer’s QR card in front of the camera',
+    },
+    'qr_camera_failed': {
+      'bn': 'ক্যামেরা চালু করা যায়নি',
+      'en': 'Could not start the camera',
+    },
+    'qr_not_my_customer': {
+      'bn': 'এই কাস্টমার আপনার দোকানের নয়',
+      'en': 'This customer is not from your shop',
+    },
+    'qr_share': {
+      'bn': 'QR কার্ড শেয়ার করুন',
+      'en': 'Share QR card',
+    },
+    'qr_share_text': {
+      'bn': 'আমার হিসাবের QR কার্ড — হিসাব ঘর',
+      'en': 'My account QR card — Hisab Ghor',
+    },
+    'qr_share_failed': {
+      'bn': 'শেয়ার করা যায়নি',
+      'en': 'Could not share',
+    },
+    'weekday_sat': {
+      'bn': 'শনি',
+      'en': 'Sat',
+    },
+    'weekday_sun': {
+      'bn': 'রবি',
+      'en': 'Sun',
+    },
+    'weekday_mon': {
+      'bn': 'সোম',
+      'en': 'Mon',
+    },
+    'weekday_tue': {
+      'bn': 'মঙ্গল',
+      'en': 'Tue',
+    },
+    'weekday_wed': {
+      'bn': 'বুধ',
+      'en': 'Wed',
+    },
+    'weekday_thu': {
+      'bn': 'বৃহস্পতি',
+      'en': 'Thu',
+    },
+    'weekday_fri': {
+      'bn': 'শুক্র',
+      'en': 'Fri',
+    },
+    'developer_credit': {
+      'bn': 'ডেভেলপার: Swap Tech',
+      'en': 'Developer: Swap Tech',
+    },  };
 }

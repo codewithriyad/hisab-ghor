@@ -12,6 +12,7 @@ import 'lang.dart';
 import 'local_db.dart';
 import 'models.dart';
 import 'notify_service.dart';
+import 'sms_service.dart';
 import 'update_check.dart';
 import 'utils.dart';
 
@@ -56,6 +57,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // অ্যাপ আপডেট — বর্তমান সংস্করণ ও ম্যানুয়াল চেক।
   String _appVersion = '';
   bool _checkingUpdate = false;
+  // স্বয়ংক্রিয় সুবিধা — SMS পড়ে জমা ধরা + অটো রিমাইন্ডার (ডিফল্ট OFF)।
+  bool _smsDetectEnabled = false;
+  bool _autoRemindEnabled = false;
+  // অটো রিমাইন্ডারের দিন (DateTime.weekday: সোম=1..রবি=7) ও সময়।
+  Set<int> _remindDays = {5}; // ডিফল্ট: শুক্রবার
+  String _remindTime = '09:00';
 
   @override
   void initState() {
@@ -147,8 +154,93 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _backupTime = p.getString('backup_time') ?? '00:00';
         _autoBackup = p.getBool('auto_backup') ?? true;
         _notifyEnabled = p.getBool('notify_enabled') ?? true;
+        _smsDetectEnabled = p.getBool('sms_detect_enabled') ?? false;
+        _autoRemindEnabled = p.getBool('auto_remind_enabled') ?? false;
+        _remindDays = (p.getStringList('auto_remind_days') ?? ['5'])
+            .map((e) => int.tryParse(e) ?? 5)
+            .toSet();
+        _remindTime = p.getString('auto_remind_time') ?? '09:00';
       });
     }
+  }
+
+  /// SMS পড়ে জমা ধরা চালু/বন্ধ — চালু করলেই SMS পারমিশন চাইবে
+  /// (কারণসহ)। না দিলে সুইচ বন্ধই থাকবে।
+  Future<void> _toggleSmsDetect(bool v) async {
+    if (v) {
+      final ok = await SmsService.requestPermission();
+      if (!ok) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(Lang.t('sms_perm_needed'))));
+        }
+        return;
+      }
+      final p = await SharedPreferences.getInstance();
+      await p.setBool('sms_detect_enabled', true);
+      if (mounted) setState(() => _smsDetectEnabled = true);
+      // চালু হলেই এখনকার SMS একবার চেক করো।
+      if (mounted) {
+        await SmsPayments.maybeShow(context, widget.api, widget.me);
+      }
+    } else {
+      final p = await SharedPreferences.getInstance();
+      await p.setBool('sms_detect_enabled', false);
+      if (mounted) setState(() => _smsDetectEnabled = false);
+    }
+  }
+
+  /// অটো রিমাইন্ডার চালু/বন্ধ — চালু করলেই SMS পাঠানোর পারমিশন চাইবে।
+  Future<void> _toggleAutoRemind(bool v) async {
+    if (v && !widget.me.isShopkeeper) return;
+    if (v) {
+      final ok = await SmsService.requestPermission();
+      if (!ok) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(Lang.t('sms_perm_needed'))));
+        }
+        return;
+      }
+    }
+    final p = await SharedPreferences.getInstance();
+    await p.setBool('auto_remind_enabled', v);
+    if (mounted) setState(() => _autoRemindEnabled = v);
+  }
+
+  Future<void> _pickRemindTime() async {
+    final parts = _remindTime.split(':');
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(
+          hour: int.tryParse(parts[0]) ?? 9,
+          minute: parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0),
+    );
+    if (picked == null) return;
+    final p = await SharedPreferences.getInstance();
+    final v =
+        '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+    await p.setString('auto_remind_time', v);
+    setState(() => _remindTime = v);
+  }
+
+  Future<void> _toggleRemindDay(int day) async {
+    final days = Set<int>.from(_remindDays);
+    if (days.contains(day)) {
+      if (days.length == 1) {
+        // অন্তত একটা দিন থাকতে হবে — শেষ দিনটা বাদ দেওয়া যায় না।
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(Lang.t('remind_day_min'))));
+        return;
+      }
+      days.remove(day);
+    } else {
+      days.add(day);
+    }
+    final p = await SharedPreferences.getInstance();
+    await p.setStringList(
+        'auto_remind_days', days.map((d) => '$d').toList());
+    setState(() => _remindDays = days);
   }
 
   /// "আপডেট চেক করুন" — সাথে সাথে চেক করে ফল জানায়।
@@ -326,11 +418,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
         : widget.me.isShopkeeper
             ? Lang.t('scope_shopkeeper')
             : Lang.t('scope_customer');
+    // অটো রিমাইন্ডারের দিনের চিপ — শনি থেকে শুক্র (বাংলাদেশের সপ্তাহ)।
+    const dayOrder = [6, 7, 1, 2, 3, 4, 5];
+    const dayKeys = {
+      6: 'weekday_sat',
+      7: 'weekday_sun',
+      1: 'weekday_mon',
+      2: 'weekday_tue',
+      3: 'weekday_wed',
+      4: 'weekday_thu',
+      5: 'weekday_fri',
+    };
     return Scaffold(
       appBar: AppBar(title: Text(Lang.t('settings_backup'))),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        Text(Lang.t('language_section'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-        const SizedBox(height: 8),
+        // ১. ভাষা / Language
+        _sectionTitle(Lang.t('language_section')),
         SegmentedButton<String>(
           segments: const [
             ButtonSegment(value: 'bn', label: Text('বাংলা')),
@@ -344,25 +447,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
             setState(() {});
           },
         ),
+        // ২. দেখতে কেমন (ডার্ক মোড)
         const Divider(height: 32),
-        Text(Lang.t('update_section'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-        const SizedBox(height: 8),
-        Text(
-          _appVersion.isEmpty
-              ? Lang.t('current_version').replaceAll('{version}', '—')
-              : Lang.t('current_version').replaceAll('{version}', 'v$_appVersion'),
-          style: const TextStyle(fontSize: 15),
+        _sectionTitle(Lang.t('appearance')),
+        SwitchListTile(
+          title: Text(Lang.t('dark_mode')),
+          subtitle: Text(Lang.t('dark_mode_sub')),
+          value: widget.darkMode,
+          onChanged: (v) async {
+            widget.onDarkModeChanged(v);
+            setState(() {});
+          },
         ),
-        const SizedBox(height: 8),
-        FilledButton(
-          onPressed: _checkingUpdate ? null : _checkUpdate,
-          child: _checkingUpdate
-              ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white))
-              : Text(Lang.t('check_update'), style: const TextStyle(fontSize: 16)),
-        ),
+        // ৩. অ্যাকাউন্ট (প্রোফাইল + পিন বদলানো)
         const Divider(height: 32),
-        Text(Lang.t('profile_section'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-        const SizedBox(height: 8),
+        _sectionTitle(Lang.t('profile_section')),
         TextField(
           controller: _nameCtrl,
           decoration: InputDecoration(labelText: Lang.t('your_name'), border: const OutlineInputBorder()),
@@ -391,7 +490,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onPressed: _profileBusy ? null : _saveProfile,
           child: Text(Lang.t('save'), style: const TextStyle(fontSize: 16)),
         ),
-        const Divider(height: 32),
+        const SizedBox(height: 16),
         Text(Lang.t('change_pin_title'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         const SizedBox(height: 8),
         TextField(
@@ -422,52 +521,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onPressed: _pinBusy ? null : _changePin,
           child: Text(Lang.t('change_pin_title'), style: const TextStyle(fontSize: 16)),
         ),
+        // ৪. গুগল ব্যাকআপ (কানেক্ট, এখনই ব্যাকআপ, অটো-ব্যাকআপ সময়)
         const Divider(height: 32),
-        Text(Lang.t('server'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _serverCtrl,
-          decoration: InputDecoration(labelText: Lang.t('server_url'), border: const OutlineInputBorder()),
-        ),
-        const SizedBox(height: 8),
-        FilledButton(onPressed: _saveServerUrl, child: Text(Lang.t('save_server_url'))),
-        Text(
-          Lang.t('server_note'),
-          style: const TextStyle(fontSize: 13, color: Colors.grey)),
-        const Divider(height: 32),
-        Text(Lang.t('appearance'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-        SwitchListTile(
-          title: Text(Lang.t('dark_mode')),
-          subtitle: Text(Lang.t('dark_mode_sub')),
-          value: widget.darkMode,
-          onChanged: (v) async {
-            widget.onDarkModeChanged(v);
-            setState(() {});
-          },
-        ),
-        if (widget.me.isShopkeeper) ...[
-          const Divider(height: 32),
-          Text(Lang.t('notifications'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-          SwitchListTile(
-            title: Text(Lang.t('notify_new_entries')),
-            subtitle: Text(Lang.t('notify_new_entries_sub')),
-            value: _notifyEnabled,
-            onChanged: (v) async {
-              final p = await SharedPreferences.getInstance();
-              await p.setBool('notify_enabled', v);
-              if (v) {
-                await NotifyService.requestPermission();
-                await BackupScheduler.scheduleNotify(enabled: true);
-              } else {
-                await BackupScheduler.scheduleNotify(enabled: false);
-              }
-              setState(() => _notifyEnabled = v);
-            },
-          ),
-        ],
-        const Divider(height: 32),
-        Text(Lang.t('backup_ownership_title'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-        const SizedBox(height: 8),
+        _sectionTitle(Lang.t('backup_ownership_title')),
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(color: Colors.green.shade50, borderRadius: BorderRadius.circular(12)),
@@ -476,7 +532,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             style: const TextStyle(fontSize: 15),
           ),
         ),
-        const Divider(height: 32),
+        const SizedBox(height: 16),
         Text(Lang.t('drive_backup'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         ListTile(
           title: Text(_driveEmail == null
@@ -542,7 +598,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ),
-        const Divider(height: 32),
+        const SizedBox(height: 16),
         Text(Lang.t('daily_backup'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         SwitchListTile(
           title: Text(Lang.t('auto_backup_daily')),
@@ -561,8 +617,107 @@ class _SettingsScreenState extends State<SettingsScreen> {
           trailing: const Icon(Icons.access_time),
           onTap: _pickTime,
         ),
+        // ৫. নোটিফিকেশন (শুধু দোকানদার)
+        if (widget.me.isShopkeeper) ...[
+          const Divider(height: 32),
+          _sectionTitle(Lang.t('notifications')),
+          SwitchListTile(
+            title: Text(Lang.t('notify_new_entries')),
+            subtitle: Text(Lang.t('notify_new_entries_sub')),
+            value: _notifyEnabled,
+            onChanged: (v) async {
+              final p = await SharedPreferences.getInstance();
+              await p.setBool('notify_enabled', v);
+              if (v) {
+                await NotifyService.requestPermission();
+                await BackupScheduler.scheduleNotify(enabled: true);
+              } else {
+                await BackupScheduler.scheduleNotify(enabled: false);
+              }
+              setState(() => _notifyEnabled = v);
+            },
+          ),
+        ],
+        // ৬. স্বয়ংক্রিয় সুবিধা (SMS পড়ে জমা ধরা + অটো রিমাইন্ডার)
         const Divider(height: 32),
-        Text(Lang.t('json_export_import'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+        _sectionTitle(Lang.t('auto_features_section')),
+        SwitchListTile(
+          title: Text(Lang.t('sms_detect_title')),
+          subtitle: Text(Lang.t('sms_detect_sub')),
+          value: _smsDetectEnabled,
+          onChanged: _toggleSmsDetect,
+        ),
+        if (widget.me.isShopkeeper) ...[
+          SwitchListTile(
+            title: Text(Lang.t('auto_remind_title')),
+            subtitle: Text(Lang.t('auto_remind_sub')),
+            value: _autoRemindEnabled,
+            onChanged: _toggleAutoRemind,
+          ),
+          if (_autoRemindEnabled) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              child: Text(Lang.t('auto_remind_days_label'),
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: dayOrder
+                    .map((d) => ChoiceChip(
+                          label: Text(Lang.t(dayKeys[d]!)),
+                          selected: _remindDays.contains(d),
+                          onSelected: (_) => _toggleRemindDay(d),
+                        ))
+                    .toList(),
+              ),
+            ),
+            ListTile(
+              title: Text(Lang.t('auto_remind_time_label')),
+              subtitle: Text(bn(_remindTime)),
+              trailing: const Icon(Icons.access_time),
+              onTap: _pickRemindTime,
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(Lang.t('auto_remind_sms_only'),
+                  style: const TextStyle(fontSize: 13, color: Colors.grey)),
+            ),
+          ],
+        ],
+        // ৭. আপডেট
+        const Divider(height: 32),
+        _sectionTitle(Lang.t('update_section')),
+        Text(
+          _appVersion.isEmpty
+              ? Lang.t('current_version').replaceAll('{version}', '—')
+              : Lang.t('current_version').replaceAll('{version}', 'v$_appVersion'),
+          style: const TextStyle(fontSize: 15),
+        ),
+        const SizedBox(height: 8),
+        FilledButton(
+          onPressed: _checkingUpdate ? null : _checkUpdate,
+          child: _checkingUpdate
+              ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white))
+              : Text(Lang.t('check_update'), style: const TextStyle(fontSize: 16)),
+        ),
+        // ৮. সার্ভার (API URL)
+        const Divider(height: 32),
+        _sectionTitle(Lang.t('server')),
+        TextField(
+          controller: _serverCtrl,
+          decoration: InputDecoration(labelText: Lang.t('server_url'), border: const OutlineInputBorder()),
+        ),
+        const SizedBox(height: 8),
+        FilledButton(onPressed: _saveServerUrl, child: Text(Lang.t('save_server_url'))),
+        Text(
+          Lang.t('server_note'),
+          style: const TextStyle(fontSize: 13, color: Colors.grey)),
+        // JSON এক্সপোর্ট/ইমপোর্ট
+        const Divider(height: 32),
+        _sectionTitle(Lang.t('json_export_import')),
         Row(children: [
           Expanded(child: OutlinedButton(onPressed: _exportJsonFile, child: Text(Lang.t('export_json')))),
           const SizedBox(width: 8),
@@ -572,7 +727,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Text(
           Lang.t('settings_footer_note'),
           style: const TextStyle(fontSize: 13, color: Colors.grey)),
+        // ৯. একদম নিচে — ডেভেলপার ক্রেডিট (শুধু এখানেই দেখা যাবে)।
+        const SizedBox(height: 28),
+        Center(
+          child: Text(Lang.t('developer_credit'),
+              style: const TextStyle(fontSize: 13, color: Colors.grey)),
+        ),
+        const SizedBox(height: 8),
       ]),
     );
   }
+
+  /// সেকশনের শিরোনাম — এক রকম দেখতে।
+  static Widget _sectionTitle(String title) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text(title,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+      );
 }
