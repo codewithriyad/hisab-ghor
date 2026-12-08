@@ -7,11 +7,13 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 import 'certificate_screen.dart';
+import 'day_close_screen.dart';
 import 'lang.dart';
 import 'local_db.dart';
 import 'models.dart';
 import 'pdf_share.dart';
 import 'printable_views.dart';
+import 'profile_photo.dart';
 import 'qr_card.dart';
 import 'score.dart';
 import 'sms_service.dart';
@@ -465,7 +467,10 @@ class LedgerView extends StatefulWidget {
   final ApiClient api;
   final AppUser me;
   final AppUser customer;
-  const LedgerView({super.key, required this.api, required this.me, required this.customer});
+  /// true = কাস্টমারের নিজের হোমের হিরো (বড় বাকি + ছবি);
+  /// false = ৩টা সামারি কার্ড (বিস্তারি পেজ)।
+  final bool hero;
+  const LedgerView({super.key, required this.api, required this.me, required this.customer, this.hero = false});
   @override
   State<LedgerView> createState() => _LedgerViewState();
 }
@@ -593,16 +598,58 @@ class _LedgerViewState extends State<LedgerView> {
             ]),
           ),
         ),
-      Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(children: [
-          Expanded(child: _sumCard(Lang.t('total_baki'), totals.totalBaki, Colors.red)),
-          const SizedBox(width: 10),
-          Expanded(child: _sumCard(Lang.t('total_joma'), totals.totalJoma, Colors.green)),
-          const SizedBox(width: 10),
-          Expanded(child: _sumCard(Lang.t('balance_due'), totals.balance, Colors.orange)),
-        ]),
-      ),
+      if (widget.hero)
+        // কাস্টমারের নিজের হোমের হিরো — নিজের বাকি বড় করে,
+        // নিচে ছোট করে মোট বাকি/মোট জমা; বামে নিজের ছবি।
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardColor,
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.06),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Row(children: [
+              UserAvatar(api: widget.api, user: widget.customer, radius: 34, fontSize: 26),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(widget.customer.name,
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      overflow: TextOverflow.ellipsis),
+                  const SizedBox(height: 2),
+                  Text(Lang.t('your_due'), style: const TextStyle(fontSize: 15)),
+                  Text(taka(totals.balance),
+                      style: TextStyle(
+                          color: totals.balance > 0 ? Colors.red : Colors.green,
+                          fontWeight: FontWeight.bold, fontSize: 36)),
+                  const SizedBox(height: 6),
+                  Text('${Lang.t('total_baki')} ${taka(totals.totalBaki)}  •  ${Lang.t('total_joma')} ${taka(totals.totalJoma)}',
+                      style: const TextStyle(fontSize: 15)),
+                ]),
+              ),
+            ]),
+          ),
+        )
+      else
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(children: [
+            Expanded(child: _sumCard(Lang.t('total_baki'), totals.totalBaki, Colors.red)),
+            const SizedBox(width: 10),
+            Expanded(child: _sumCard(Lang.t('total_joma'), totals.totalJoma, Colors.green)),
+            const SizedBox(width: 10),
+            Expanded(child: _sumCard(Lang.t('balance_due'), totals.balance, Colors.orange)),
+          ]),
+        ),
       if (monthList.length > 1)
         SizedBox(
           height: 40,
@@ -740,7 +787,8 @@ class CustomerHome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // যোগ করার বোতাম LedgerView-এর ভিতরেই আছে (সংরক্ষণের পর সাথে সাথে রিফ্রেশ হয়)।
-    return LedgerView(api: api, me: me, customer: me);
+    // হিরোসহ — নিজের বাকি বড় করে উপরে দেখায়।
+    return LedgerView(api: api, me: me, customer: me, hero: true);
   }
 }
 
@@ -997,7 +1045,9 @@ class BulkRemindScreen extends StatelessWidget {
 class ShopkeeperHome extends StatefulWidget {
   final ApiClient api;
   final AppUser me;
-  const ShopkeeperHome({super.key, required this.api, required this.me});
+  /// 0 = হোম (হিরোসহ), 1 = গ্রাহক ট্যাব (হিরো ছাড়া)।
+  final int tab;
+  const ShopkeeperHome({super.key, required this.api, required this.me, this.tab = 0});
   @override
   State<ShopkeeperHome> createState() => _ShopkeeperHomeState();
 }
@@ -1218,315 +1268,382 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
     } else {
       filtered.sort((a, b) => a.name.compareTo(b.name));
     }
+    // গ্রাহক ট্যাব: হিরো ছাড়া — শুধু সার্চ + চিপ + তালিকা + নতুন কাস্টমার।
+    if (widget.tab == 1) {
+      return Scaffold(
+        body: Column(children: [
+          _searchRow(),
+          _chipsRow(),
+          _customerList(filtered),
+        ]),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: _createCustomer,
+          icon: const Icon(Icons.person_add),
+          label: Text(Lang.t('new_customer'), style: const TextStyle(fontSize: 16)),
+        ),
+      );
+    }
+    // হোম ট্যাব (ছবির ক্রমে): হিরো → দোকান কার্ড → ৩ বোতাম →
+    // সার্চ → চিপ → গ্রাহক তালিকা।
     return Scaffold(
       body: Column(children: [
+        _heroCard(),
+        _shopCardSection(),
+        _actionButtons(),
+        _searchRow(),
+        _chipsRow(),
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-          child: Row(children: [
-            Expanded(
-              child: TextField(
-                decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: Lang.t('search_hint'), border: const OutlineInputBorder()),
-                onChanged: (v) => setState(() => _q = v),
-              ),
-            ),
-            const SizedBox(width: 8),
-            // QR স্ক্যান — কাস্টমারের QR কার্ড স্ক্যান করলে তার হিসাব খুলবে।
-            IconButton(
-              iconSize: 32,
-              icon: const Icon(Icons.qr_code_scanner),
-              tooltip: Lang.t('qr_scan_title'),
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                    builder: (_) => QrScanScreen(api: widget.api, me: widget.me)),
-              ).then((_) => _load()),
-            ),
-          ]),
-        ),
-        // পুরো দোকানের মোট হিসাবের কার্ড (কাস্টমার হোমের সামারি কার্ডের মতো)।
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-          child: Row(children: [
-            Expanded(child: _shopCard(Lang.t('total_baki'), taka(_shopTotals.totalBaki), Colors.red)),
-            const SizedBox(width: 10),
-            Expanded(child: _shopCard(Lang.t('total_joma'), taka(_shopTotals.totalJoma), Colors.green)),
-            const SizedBox(width: 10),
-            Expanded(child: _shopCard(Lang.t('total_customers'), bn('${_customers.length}'), Colors.orange)),
-          ]),
-        ),
-        // দোকান কোড — কাস্টমার এই কোড দিয়ে রেজিস্ট্রেশন করে দোকানে যুক্ত হয়।
-        // ভেরিফাইড দোকানের নামের পাশে নীল টিক।
-        if ((widget.me.shopCode != null && widget.me.shopCode!.isNotEmpty) || widget.me.isVerified)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-              decoration: BoxDecoration(
-                  color: const Color(0xFFC9A227).withOpacity(0.14),
-                  borderRadius: BorderRadius.circular(16)),
-              child: Column(children: [
-                Row(children: [
-                  const Icon(Icons.store, size: 26),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Row(children: [
-                      Flexible(
-                        child: Text(widget.me.shopName ?? widget.me.name,
-                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                            overflow: TextOverflow.ellipsis),
-                      ),
-                      if (widget.me.isVerified) ...[
-                        const SizedBox(width: 6),
-                        const Icon(Icons.verified, color: Color(0xFF1D7BF5), size: 24),
-                        const SizedBox(width: 4),
-                        Text(Lang.t('verified'),
-                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1D7BF5))),
-                      ],
-                    ]),
-                  ),
-                ]),
-                if (widget.me.shopCode != null && widget.me.shopCode!.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Row(children: [
-                    const Icon(Icons.key, size: 26),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(Lang.t('your_shop_code'),
-                            style: const TextStyle(fontSize: 15, color: Colors.grey)),
-                        Text(widget.me.shopCode!,
-                            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, letterSpacing: 1)),
-                      ]),
-                    ),
-                    IconButton(
-                      iconSize: 28,
-                      icon: const Icon(Icons.copy),
-                      tooltip: Lang.t('shop_code_copied'),
-                      onPressed: _copyShopCode,
-                    ),
-                  ]),
-                ],
-                // ভেরিফাইড সার্টিফিকেট — শুধু ভেরিফাইড দোকানদার পায়।
-                if (widget.me.isVerified) ...[
-                  const SizedBox(height: 10),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: OutlinedButton.icon(
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => CertificateScreen(me: widget.me)),
-                      ),
-                      icon: const Icon(Icons.workspace_premium, size: 22),
-                      label: Text(Lang.t('certificate_title'), style: const TextStyle(fontSize: 16)),
-                    ),
-                  ),
-                ],
-              ]),
-            ),
-          ),
-        // আজকের হিসাব — আজকের বাকি/জমা/লেনদেনের সংখ্যা।
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-            decoration: BoxDecoration(
-                color: Colors.teal.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(16)),
-            child: Column(children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Text(Lang.t('today_summary'),
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-              ),
-              const SizedBox(height: 8),
-              Row(children: [
-                Expanded(child: _todayItem(Lang.t('today_baki'), taka(_todayTotals.totalBaki), Colors.red)),
-                Expanded(child: _todayItem(Lang.t('today_joma'), taka(_todayTotals.totalJoma), Colors.green)),
-                Expanded(child: _todayItem(Lang.t('today_transactions'), bn('$_todayCount'), Colors.teal)),
-              ]),
-            ]),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(Lang.t('customers_list_title'),
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
           ),
         ),
-        // সব বাকির PDF + সবাইকে রিমাইন্ডার।
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-          child: Row(children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _openDuePdf,
-                icon: const Icon(Icons.picture_as_pdf, size: 22),
-                label: Text(Lang.t('all_due_pdf'), style: const TextStyle(fontSize: 16)),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _openRemindAll,
-                icon: const Icon(Icons.message, size: 22),
-                label: Text(Lang.t('remind_all'), style: const TextStyle(fontSize: 16)),
-              ),
-            ),
-          ]),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-          child: Row(children: [
-            ChoiceChip(
-              label: Text(Lang.t('sort_due'), style: const TextStyle(fontSize: 15)),
-              selected: _sortByDue,
-              onSelected: (_) => setState(() => _sortByDue = true),
-            ),
-            const SizedBox(width: 8),
-            ChoiceChip(
-              label: Text(Lang.t('sort_name'), style: const TextStyle(fontSize: 15)),
-              selected: !_sortByDue,
-              onSelected: (_) => setState(() => _sortByDue = false),
-            ),
-          ]),
-        ),
-        // বকেয়া ফিল্টার: সবাই / বাকি আছে / বাকি নেই।
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-          child: Row(children: [
-            ChoiceChip(
-              label: Text(Lang.t('filter_all'), style: const TextStyle(fontSize: 15)),
-              selected: _dueFilter == 'all',
-              onSelected: (_) => setState(() => _dueFilter = 'all'),
-            ),
-            const SizedBox(width: 8),
-            ChoiceChip(
-              label: Text(Lang.t('filter_due'), style: const TextStyle(fontSize: 15)),
-              selected: _dueFilter == 'due',
-              onSelected: (_) => setState(() => _dueFilter = 'due'),
-            ),
-            const SizedBox(width: 8),
-            ChoiceChip(
-              label: Text(Lang.t('filter_paid'), style: const TextStyle(fontSize: 15)),
-              selected: _dueFilter == 'paid',
-              onSelected: (_) => setState(() => _dueFilter = 'paid'),
-            ),
-          ]),
-        ),
-        Expanded(
-          child: filtered.isEmpty
-              ? Center(child: Text(Lang.t('no_customers'), style: const TextStyle(fontSize: 16)))
-              : ListView.builder(
-                  itemCount: filtered.length,
-                  itemBuilder: (c, i) {
-                    final cust = filtered[i];
-                    final t = _totals[cust.id] ?? const Totals(0, 0);
-                    // পুরনো বকেয়া: বাকি আছে আর সবচেয়ে পুরনো বাকি ৩০ দিনের বেশি আগের।
-                    final oldest = _oldestBaki[cust.id];
-                    final oldDays = oldest == null
-                        ? 0
-                        : DateTime.now().difference(oldest).inDays;
-                    final isOldDue = t.balance > 0 && oldDays > 30;
-                    return ListTile(
-                      leading: CircleAvatar(radius: 28, child: Text(cust.name.isEmpty ? '?' : cust.name.characters.first, style: const TextStyle(fontSize: 20))),
-                      title: Row(children: [
-                        Flexible(
-                          child: Text(cust.name,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-                        ),
-                        // আচরণ স্কোর — রঙসহ চিপ (ভালো সবুজ, মোটামুটি কমলা, দেরি লাল)।
-                        if (_scores[cust.id] != null) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                                color: _scores[cust.id]!.labelKey == 'score_good'
-                                    ? Colors.green.shade100
-                                    : _scores[cust.id]!.labelKey == 'score_ok'
-                                        ? Colors.orange.shade100
-                                        : Colors.red.shade100,
-                                borderRadius: BorderRadius.circular(8)),
-                            child: Text(
-                                '${bn('${_scores[cust.id]!.score}')} • ${Lang.t(_scores[cust.id]!.labelKey)}',
-                                style: TextStyle(
-                                    color: _scores[cust.id]!.labelKey == 'score_good'
-                                        ? Colors.green.shade800
-                                        : _scores[cust.id]!.labelKey == 'score_ok'
-                                            ? Colors.orange.shade800
-                                            : Colors.red.shade800,
-                                    fontSize: 13, fontWeight: FontWeight.bold)),
-                          ),
-                        ],
-                        if (isOldDue) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                                color: Colors.red.shade100,
-                                borderRadius: BorderRadius.circular(8)),
-                            child: Text(Lang.t('old_due_days').replaceAll('{days}', bn('$oldDays')),
-                                style: TextStyle(color: Colors.red.shade800, fontSize: 13, fontWeight: FontWeight.bold)),
-                          ),
-                        ],
-                        // বাকি ০ আর অন্তত একটা লেনদেন আছে — পরিশোধ সম্পন্ন।
-                        if (t.balance == 0 && _hasTx.contains(cust.id)) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                                color: Colors.green.shade100,
-                                borderRadius: BorderRadius.circular(8)),
-                            child: Text(Lang.t('paid_off'),
-                                style: TextStyle(color: Colors.green.shade800, fontSize: 13, fontWeight: FontWeight.bold)),
-                          ),
-                        ],
-                      ]),
-                      subtitle: InkWell(
-                        onTap: () => _copyPhone(cust.phone),
-                        child: Text(bn(cust.phone), style: const TextStyle(fontSize: 15)),
-                      ),
-                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Text(Lang.t('due_amount').replaceAll('{amount}', taka(t.balance)),
-                            style: TextStyle(
-                                color: t.balance > 0 ? Colors.red : Colors.green,
-                                fontSize: 20,
-                                fontWeight: FontWeight.bold)),
-                        IconButton(
-                          icon: const Icon(Icons.call, size: 26),
-                          tooltip: Lang.t('call_tooltip'),
-                          onPressed: () => _call(cust.phone),
-                        ),
-                      ]),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => CustomerDetailScreen(
-                              api: widget.api, me: widget.me, customer: cust),
-                        ),
-                      ).then((_) => _load()),
-                    );
-                  },
-                ),
-        ),
+        _customerList(filtered),
       ]),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _createCustomer,
-        icon: const Icon(Icons.person_add),
-        label: Text(Lang.t('new_customer'), style: const TextStyle(fontSize: 16)),
+    );
+  }
+
+  /// হিরো কার্ড — মোট বাকি খুব বড় লাল অক্ষরে; নিচে ছোট করে
+  /// মোট জমা আর আজকের জমা।
+  Widget _heroCard() => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+          decoration: BoxDecoration(
+            color: Theme.of(context).cardColor,
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.06),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(Lang.t('total_baki'),
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 4),
+            Text(taka(_shopTotals.totalBaki),
+                style: const TextStyle(
+                    color: Colors.red, fontWeight: FontWeight.bold, fontSize: 44)),
+            const SizedBox(height: 10),
+            Row(children: [
+              const Icon(Icons.account_balance_wallet, size: 20, color: Colors.grey),
+              const SizedBox(width: 8),
+              Text(Lang.t('total_joma'), style: const TextStyle(fontSize: 16)),
+              const SizedBox(width: 8),
+              Text(taka(_shopTotals.totalJoma),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ]),
+            const SizedBox(height: 6),
+            Row(children: [
+              const Icon(Icons.check_circle_outline, size: 20, color: Colors.grey),
+              const SizedBox(width: 8),
+              Text(Lang.t('today_joma'), style: const TextStyle(fontSize: 16)),
+              const SizedBox(width: 8),
+              Text(taka(_todayTotals.totalJoma),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ]),
+          ]),
+        ),
+      );
+
+  /// দোকান কার্ড — দোকানের নাম + নীল টিক + দোকান কোড (সোনালি চিপ) +
+  /// কপি বোতাম; বামে দোকানদারের নিজের ছোট ছবি (থাকলে)।
+  /// ভেরিফাইড দোকানদারের সার্টিফিকেট বোতামও এখানেই।
+  Widget _shopCardSection() {
+    // দোকান কোডও নেই, ভেরিফাইডও নয় — কার্ড দেখানোর কিছু নেই।
+    if ((widget.me.shopCode == null || widget.me.shopCode!.isEmpty) &&
+        !widget.me.isVerified) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+        decoration: BoxDecoration(
+            color: const Color(0xFFC9A227).withOpacity(0.14),
+            borderRadius: BorderRadius.circular(16)),
+        child: Column(children: [
+          Row(children: [
+            UserAvatar(api: widget.api, user: widget.me, radius: 24, fontSize: 18),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Row(children: [
+                Flexible(
+                  child: Text(widget.me.shopName ?? widget.me.name,
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      overflow: TextOverflow.ellipsis),
+                ),
+                if (widget.me.isVerified) ...[
+                  const SizedBox(width: 6),
+                  const Icon(Icons.verified, color: Color(0xFF1D7BF5), size: 24),
+                  const SizedBox(width: 4),
+                  Text(Lang.t('verified'),
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1D7BF5))),
+                ],
+              ]),
+            ),
+          ]),
+          if (widget.me.shopCode != null && widget.me.shopCode!.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Row(children: [
+              const Icon(Icons.key, size: 26),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(Lang.t('your_shop_code'),
+                      style: const TextStyle(fontSize: 15, color: Colors.grey)),
+                  Text(widget.me.shopCode!,
+                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, letterSpacing: 1)),
+                ]),
+              ),
+              IconButton(
+                iconSize: 28,
+                icon: const Icon(Icons.copy),
+                tooltip: Lang.t('shop_code_copied'),
+                onPressed: _copyShopCode,
+              ),
+            ]),
+          ],
+          // ভেরিফাইড সার্টিফিকেট — শুধু ভেরিফাইড দোকানদার পায়।
+          if (widget.me.isVerified) ...[
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => CertificateScreen(me: widget.me)),
+                ),
+                icon: const Icon(Icons.workspace_premium, size: 22),
+                label: Text(Lang.t('certificate_title'), style: const TextStyle(fontSize: 16)),
+              ),
+            ),
+          ],
+        ]),
       ),
     );
   }
 
-  Widget _shopCard(String label, String value, Color color) => Container(
-        padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 8),
-        decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(16)),
-        child: Column(children: [
-          Text(label, style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 6),
-          Text(value, style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 30)),
+  /// ৩টা ছোট বোতাম এক সারিতে: সব বাকির PDF, সবাইকে রিমাইন্ডার,
+  /// দিনের হিসাব (আগে AppBar-এ ছিল)।
+  Widget _actionButtons() => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+        child: Row(children: [
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: _openDuePdf,
+              icon: const Icon(Icons.picture_as_pdf, size: 18),
+              label: Text(Lang.t('all_due_pdf'),
+                  style: const TextStyle(fontSize: 13),
+                  overflow: TextOverflow.ellipsis, maxLines: 1),
+              style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 6)),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: _openRemindAll,
+              icon: const Icon(Icons.message, size: 18),
+              label: Text(Lang.t('remind_all'),
+                  style: const TextStyle(fontSize: 13),
+                  overflow: TextOverflow.ellipsis, maxLines: 1),
+              style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 6)),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => DayCloseScreen(api: widget.api, me: widget.me)),
+              ),
+              icon: const Icon(Icons.account_balance_wallet, size: 18),
+              label: Text(Lang.t('day_close_title'),
+                  style: const TextStyle(fontSize: 13),
+                  overflow: TextOverflow.ellipsis, maxLines: 1),
+              style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 6)),
+            ),
+          ),
         ]),
       );
 
-  Widget _todayItem(String label, String value, Color color) => Column(children: [
-        Text(label, style: TextStyle(color: color, fontSize: 14, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 4),
-        Text(value, style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 20)),
-      ]);
+  /// সার্চ বার + পাশে QR স্ক্যান বোতাম (আগের মতোই)।
+  Widget _searchRow() => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+        child: Row(children: [
+          Expanded(
+            child: TextField(
+              decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: Lang.t('search_hint'), border: const OutlineInputBorder()),
+              onChanged: (v) => setState(() => _q = v),
+            ),
+          ),
+          const SizedBox(width: 8),
+          // QR স্ক্যান — কাস্টমারের QR কার্ড স্ক্যান করলে তার হিসাব খুলবে।
+          IconButton(
+            iconSize: 32,
+            icon: const Icon(Icons.qr_code_scanner),
+            tooltip: Lang.t('qr_scan_title'),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                  builder: (_) => QrScanScreen(api: widget.api, me: widget.me)),
+            ).then((_) => _load()),
+          ),
+        ]),
+      );
+
+  /// সাজানো + ফিল্টার চিপ এক সারিতে, কমপ্যাক্ট করে
+  /// (আড়াআড়ি স্ক্রল হয় — সব চিপ এক লাইনে)।
+  Widget _chipsRow() => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+        child: SizedBox(
+          height: 40,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            children: [
+              ChoiceChip(
+                label: Text(Lang.t('sort_due'), style: const TextStyle(fontSize: 14)),
+                selected: _sortByDue,
+                onSelected: (_) => setState(() => _sortByDue = true),
+              ),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: Text(Lang.t('sort_name'), style: const TextStyle(fontSize: 14)),
+                selected: !_sortByDue,
+                onSelected: (_) => setState(() => _sortByDue = false),
+              ),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: Text(Lang.t('filter_all'), style: const TextStyle(fontSize: 14)),
+                selected: _dueFilter == 'all',
+                onSelected: (_) => setState(() => _dueFilter = 'all'),
+              ),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: Text(Lang.t('filter_due'), style: const TextStyle(fontSize: 14)),
+                selected: _dueFilter == 'due',
+                onSelected: (_) => setState(() => _dueFilter = 'due'),
+              ),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: Text(Lang.t('filter_paid'), style: const TextStyle(fontSize: 14)),
+                selected: _dueFilter == 'paid',
+                onSelected: (_) => setState(() => _dueFilter = 'paid'),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  /// কাস্টমারের তালিকা — ছবি/নামের প্রথম অক্ষরের গোল অবতার, নাম,
+  /// নিচে ছোট করে ফোন নম্বর, ডানদিকে বাকির টাকা; আচরণ স্কোর চিপ,
+  /// পুরনো বকেয়া চিহ্ন, পরিশোধ সম্পন্ন ব্যাজ — আগের মতোই।
+  Widget _customerList(List<AppUser> filtered) => Expanded(
+        child: filtered.isEmpty
+            ? Center(child: Text(Lang.t('no_customers'), style: const TextStyle(fontSize: 16)))
+            : ListView.builder(
+                itemCount: filtered.length,
+                itemBuilder: (c, i) {
+                  final cust = filtered[i];
+                  final t = _totals[cust.id] ?? const Totals(0, 0);
+                  // পুরনো বকেয়া: বাকি আছে আর সবচেয়ে পুরনো বাকি ৩০ দিনের বেশি আগের।
+                  final oldest = _oldestBaki[cust.id];
+                  final oldDays = oldest == null
+                      ? 0
+                      : DateTime.now().difference(oldest).inDays;
+                  final isOldDue = t.balance > 0 && oldDays > 30;
+                  return ListTile(
+                    leading: UserAvatar(api: widget.api, user: cust, radius: 28, fontSize: 20),
+                    title: Row(children: [
+                      Flexible(
+                        child: Text(cust.name,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                      ),
+                      // আচরণ স্কোর — রঙসহ চিপ (ভালো সবুজ, মোটামুটি কমলা, দেরি লাল)।
+                      if (_scores[cust.id] != null) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                              color: _scores[cust.id]!.labelKey == 'score_good'
+                                  ? Colors.green.shade100
+                                  : _scores[cust.id]!.labelKey == 'score_ok'
+                                      ? Colors.orange.shade100
+                                      : Colors.red.shade100,
+                              borderRadius: BorderRadius.circular(8)),
+                          child: Text(
+                              '${bn('${_scores[cust.id]!.score}')} • ${Lang.t(_scores[cust.id]!.labelKey)}',
+                              style: TextStyle(
+                                  color: _scores[cust.id]!.labelKey == 'score_good'
+                                      ? Colors.green.shade800
+                                      : _scores[cust.id]!.labelKey == 'score_ok'
+                                          ? Colors.orange.shade800
+                                          : Colors.red.shade800,
+                                  fontSize: 13, fontWeight: FontWeight.bold)),
+                        ),
+                      ],
+                      if (isOldDue) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                              color: Colors.red.shade100,
+                              borderRadius: BorderRadius.circular(8)),
+                          child: Text(Lang.t('old_due_days').replaceAll('{days}', bn('$oldDays')),
+                              style: TextStyle(color: Colors.red.shade800, fontSize: 13, fontWeight: FontWeight.bold)),
+                        ),
+                      ],
+                      // বাকি ০ আর অন্তত একটা লেনদেন আছে — পরিশোধ সম্পন্ন।
+                      if (t.balance == 0 && _hasTx.contains(cust.id)) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                              color: Colors.green.shade100,
+                              borderRadius: BorderRadius.circular(8)),
+                          child: Text(Lang.t('paid_off'),
+                              style: TextStyle(color: Colors.green.shade800, fontSize: 13, fontWeight: FontWeight.bold)),
+                        ),
+                      ],
+                    ]),
+                    subtitle: InkWell(
+                      onTap: () => _copyPhone(cust.phone),
+                      child: Text(bn(cust.phone), style: const TextStyle(fontSize: 15)),
+                    ),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Text(Lang.t('due_amount').replaceAll('{amount}', taka(t.balance)),
+                          style: TextStyle(
+                              color: t.balance > 0 ? Colors.red : Colors.green,
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold)),
+                      IconButton(
+                        icon: const Icon(Icons.call, size: 26),
+                        tooltip: Lang.t('call_tooltip'),
+                        onPressed: () => _call(cust.phone),
+                      ),
+                    ]),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => CustomerDetailScreen(
+                            api: widget.api, me: widget.me, customer: cust),
+                      ),
+                    ).then((_) => _load()),
+                  );
+                },
+              ),
+      );
 }
 
 // ---------------- কাস্টমারের বিস্তারিত পেজ ----------------
@@ -1639,6 +1756,25 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
       ),
       // যোগ করার বোতাম LedgerView-এর ভিতরেই আছে।
       body: Column(children: [
+        // কাস্টমারের বড় ছবি + নাম + ফোন — বিস্তারির উপরে।
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: Row(children: [
+            UserAvatar(api: widget.api, user: cust, radius: 40, fontSize: 30),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(cust.name,
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 2),
+                InkWell(
+                  onTap: () => _copyPhone(cust.phone),
+                  child: Text(bn(cust.phone), style: const TextStyle(fontSize: 16)),
+                ),
+              ]),
+            ),
+          ]),
+        ),
         if (_balance == 0 && _hasTx)
           Container(
             width: double.infinity,

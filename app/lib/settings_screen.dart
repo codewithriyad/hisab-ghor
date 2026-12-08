@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -14,6 +15,7 @@ import 'lang.dart';
 import 'local_db.dart';
 import 'models.dart';
 import 'notify_service.dart';
+import 'profile_photo.dart';
 import 'sms_service.dart';
 import 'update_check.dart';
 import 'utils.dart';
@@ -46,6 +48,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final _newPin2Ctrl = TextEditingController();
   bool _profileBusy = false;
   bool _pinBusy = false;
+  // প্রোফাইল ছবি — আপলোড হচ্ছে কি না + এখনকার ছবির URL।
+  bool _photoBusy = false;
+  String? _photoUrl;
   final _drive = DriveBackupService();
   String _backupTime = '00:00';
   bool _autoBackup = true;
@@ -74,6 +79,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _shopNameCtrl.text = widget.me.shopName ?? '';
     _shopAddressCtrl.text = widget.me.shopAddress ?? '';
     _addressCtrl.text = widget.me.address ?? '';
+    _photoUrl = widget.me.photoUrl;
     _loadPrefs();
   }
 
@@ -110,6 +116,105 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
     } finally {
       if (mounted) setState(() => _profileBusy = false);
+    }
+  }
+
+  /// প্রোফাইল ছবি বদলানো — ক্যামেরা/গ্যালারি বেছে নেওয়া, ৫১২px/JPEG ৮০-তে
+  /// ছোট করে আপলোড (প্রুফ ছবির মতোই)।
+  Future<void> _changePhoto() async {
+    final source = await showDialog<ImageSource>(
+      context: context,
+      builder: (c) => SimpleDialog(
+        title: Text(Lang.t('photo_choose')),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(c, ImageSource.camera),
+            child: ListTile(
+                leading: const Icon(Icons.camera_alt),
+                title: Text(Lang.t('photo_camera'))),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(c, ImageSource.gallery),
+            child: ListTile(
+                leading: const Icon(Icons.photo),
+                title: Text(Lang.t('photo_gallery'))),
+          ),
+        ],
+      ),
+    );
+    if (source == null) return;
+    XFile? picked;
+    try {
+      picked = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: 512,
+        maxHeight: 512,
+        imageQuality: 80,
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(Lang.t('photo_pick_failed'))));
+      }
+      return;
+    }
+    if (picked == null) return;
+    setState(() => _photoBusy = true);
+    try {
+      final bytes = await File(picked.path).readAsBytes();
+      final updated = await widget.api.uploadPhoto(base64Encode(bytes));
+      await LocalDb.saveUsers([updated]);
+      widget.onProfileChanged?.call(updated);
+      if (mounted) {
+        setState(() => _photoUrl = updated.photoUrl);
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(Lang.t('photo_uploaded'))));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(Lang.t('photo_upload_failed'))));
+      }
+    } finally {
+      if (mounted) setState(() => _photoBusy = false);
+    }
+  }
+
+  /// প্রোফাইল ছবি সরানো — কনফার্ম চেয়ে সার্ভার থেকে মুছে ফেলা।
+  Future<void> _removePhoto() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(Lang.t('photo_remove_confirm'),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: Text(Lang.t('cancel'), style: const TextStyle(fontSize: 16))),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(Lang.t('remove_photo'), style: const TextStyle(fontSize: 16))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _photoBusy = true);
+    try {
+      final updated = await widget.api.deletePhoto();
+      await LocalDb.saveUsers([updated]);
+      widget.onProfileChanged?.call(updated);
+      if (mounted) {
+        setState(() => _photoUrl = null);
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(Lang.t('photo_removed'))));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(Lang.t('photo_upload_failed'))));
+      }
+    } finally {
+      if (mounted) setState(() => _photoBusy = false);
     }
   }
 
@@ -464,6 +569,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
         // ৩. অ্যাকাউন্ট (প্রোফাইল + পিন বদলানো)
         const Divider(height: 32),
         _sectionTitle(Lang.t('profile_section')),
+        // প্রোফাইল ছবি — নিজের ছবি ক্যামেরা/গ্যালারি থেকে বদলানো যায়।
+        Row(children: [
+          UserAvatar(
+              api: widget.api,
+              user: widget.me.copyWithPhoto(_photoUrl),
+              radius: 40,
+              fontSize: 30),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              OutlinedButton.icon(
+                onPressed: _photoBusy ? null : _changePhoto,
+                icon: const Icon(Icons.photo_camera, size: 22),
+                label: Text(Lang.t('change_photo'), style: const TextStyle(fontSize: 16)),
+              ),
+              if (_photoUrl != null) ...[
+                const SizedBox(height: 6),
+                TextButton.icon(
+                  onPressed: _photoBusy ? null : _removePhoto,
+                  icon: const Icon(Icons.delete_outline, size: 22),
+                  label: Text(Lang.t('remove_photo'), style: const TextStyle(fontSize: 15)),
+                ),
+              ],
+            ]),
+          ),
+          if (_photoBusy)
+            const SizedBox(
+                height: 24, width: 24, child: CircularProgressIndicator()),
+        ]),
+        const SizedBox(height: 12),
         TextField(
           controller: _nameCtrl,
           decoration: InputDecoration(labelText: Lang.t('your_name'), border: const OutlineInputBorder()),

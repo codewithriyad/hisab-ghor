@@ -15,6 +15,7 @@ class AppUser {
   final String? verifiedAt; // ভেরিফাইড হওয়ার তারিখ (ISO)
   final String? createdAt; // অ্যাকাউন্ট খোলার তারিখ (ISO)
   final String? usageStreakStart; // টানা ব্যবহার শুরুর তারিখ (ISO)
+  final String? photoUrl; // প্রোফাইল ছবি থাকলে '/api/users/<id>/photo', নাহলে null
 
   const AppUser({
     required this.id,
@@ -30,6 +31,7 @@ class AppUser {
     this.verifiedAt,
     this.createdAt,
     this.usageStreakStart,
+    this.photoUrl,
   });
 
   /// ভেরিফাইড হতে আর কত মাস — টানা ব্যবহার শুরুর দিন থেকে
@@ -72,6 +74,25 @@ class AppUser {
         verifiedAt: j['verified_at']?.toString(),
         createdAt: j['created_at']?.toString(),
         usageStreakStart: j['usage_streak_start']?.toString(),
+        photoUrl: j['photo_url']?.toString(),
+      );
+
+  /// শুধু প্রোফাইল ছবি বদলে নতুন কপি (আপলোড/সরানোর পর me তাজা রাখতে)।
+  AppUser copyWithPhoto(String? photoUrl) => AppUser(
+        id: id,
+        name: name,
+        phone: phone,
+        role: role,
+        shopkeeperId: shopkeeperId,
+        shopName: shopName,
+        shopCode: shopCode,
+        shopAddress: shopAddress,
+        address: address,
+        isVerified: isVerified,
+        verifiedAt: verifiedAt,
+        createdAt: createdAt,
+        usageStreakStart: usageStreakStart,
+        photoUrl: photoUrl,
       );
 
   Map<String, dynamic> toJson() => {
@@ -88,6 +109,7 @@ class AppUser {
         'verified_at': verifiedAt,
         'created_at': createdAt,
         'usage_streak_start': usageStreakStart,
+        'photo_url': photoUrl,
       };
 
   Map<String, dynamic> toDb() => toJson();

@@ -6,7 +6,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 import 'api.dart';
 import 'backup_scheduler.dart';
-import 'day_close_screen.dart';
 import 'drive_backup.dart';
 import 'expense_screen.dart';
 import 'lang.dart';
@@ -257,6 +256,9 @@ class _HomeScreenState extends State<HomeScreen> {
   Map<String, String>? _forceUpdate;
   // মালিকের ঘোষণা — হোমের উপরে বন্ধ করা যায় এমন ব্যানার।
   Map<String, dynamic>? _announcement;
+  // নিচের ট্যাব — দোকানদার: 0 হোম / 1 গ্রাহক / 2 সেটিংস;
+  // কাস্টমার: 0 হোম / 1 সেটিংস।
+  int _tab = 0;
 
   @override
   void initState() {
@@ -317,21 +319,36 @@ class _HomeScreenState extends State<HomeScreen> {
     final onLogout = widget.onLogout;
     final onSynced = widget.onSynced;
     // প্যানেল অ্যাপে নেই — ওয়েবসাইটে (hisabghor.swaptechbd.com)।
+    // নিচের ট্যাব: দোকানদার হোম/গ্রাহক/সেটিংস, কাস্টমার হোম/সেটিংস।
+    final settingsTab = SettingsScreen(api: api, me: me, darkMode: widget.darkMode, onDarkModeChanged: widget.onDarkModeChanged, onProfileChanged: widget.onProfileChanged);
     final body = _forceUpdate != null
         ? ForceUpdateScreen(
             version: _forceUpdate!['version']!, url: _forceUpdate!['url']!)
         : me.isOwner
             ? OwnerWebNotice(me: me, onLogout: onLogout)
             : me.isShopkeeper
-                ? ShopkeeperHome(api: api, me: me)
-                : CustomerHome(api: api, me: me);
+                ? _tab == 2
+                    ? settingsTab
+                    : ShopkeeperHome(api: api, me: me, tab: _tab)
+                : _tab == 1
+                    ? settingsTab
+                    : CustomerHome(api: api, me: me);
     return Scaffold(
       appBar: AppBar(
+        // গাঢ় সবুজ হেডার — সোনালি "হিসাব ঘর" + দোকানের নাম/নিজের নাম।
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(Lang.t('app_name')),
-          Text('${me.name} • ${me.roleBn}', style: const TextStyle(fontSize: 14)),
+          Text(Lang.t('app_name'),
+              style: const TextStyle(
+                  color: Color(0xFFC9A227), fontWeight: FontWeight.bold)),
+          Text(
+              me.isShopkeeper
+                  ? (me.shopName ?? me.name)
+                  : '${me.name} • ${me.roleBn}',
+              style: const TextStyle(fontSize: 14)),
         ]),
         // মালিকের জন্য সিঙ্ক/সেটিংস নেই — তার কাজ শুধু ওয়েবসাইটে।
+        // দিনের হিসাব হোমের ৩ বোতামের সারিতে, সেটিংস নিচের ট্যাবে —
+        // AppBar-এ তাই আর নেই।
         actions: [
           if (!me.isOwner)
             IconButton(
@@ -353,16 +370,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 MaterialPageRoute(builder: (_) => ExpenseScreen(api: api, me: me)),
               ),
             ),
-          if (me.isShopkeeper)
-            IconButton(
-              iconSize: 30,
-              icon: const Icon(Icons.account_balance_wallet),
-              tooltip: Lang.t('day_close_title'),
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => DayCloseScreen(api: api, me: me)),
-              ),
-            ),
           if (!me.isOwner)
             IconButton(
               iconSize: 30,
@@ -376,19 +383,41 @@ class _HomeScreenState extends State<HomeScreen> {
                 }
               },
             ),
-          if (!me.isOwner)
-            IconButton(
-              iconSize: 30,
-              icon: const Icon(Icons.settings),
-              tooltip: Lang.t('settings_backup'),
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => SettingsScreen(api: api, me: me, darkMode: widget.darkMode, onDarkModeChanged: widget.onDarkModeChanged, onProfileChanged: widget.onProfileChanged)),
-              ),
-            ),
           IconButton(iconSize: 30, icon: const Icon(Icons.logout), tooltip: Lang.t('logout'), onPressed: onLogout),
         ],
       ),
+      // নিচের ট্যাব — নামসহ (সক্রিয় ট্যাব থিমের মূল রঙে)।
+      bottomNavigationBar: (_forceUpdate != null || me.isOwner)
+          ? null
+          : BottomNavigationBar(
+              currentIndex: _tab,
+              onTap: (i) => setState(() => _tab = i),
+              type: BottomNavigationBarType.fixed,
+              selectedItemColor: Theme.of(context).colorScheme.primary,
+              showUnselectedLabels: true,
+              selectedFontSize: 14,
+              unselectedFontSize: 13,
+              items: me.isShopkeeper
+                  ? [
+                      BottomNavigationBarItem(
+                          icon: const Icon(Icons.home),
+                          label: Lang.t('tab_home')),
+                      BottomNavigationBarItem(
+                          icon: const Icon(Icons.people),
+                          label: Lang.t('tab_customers')),
+                      BottomNavigationBarItem(
+                          icon: const Icon(Icons.settings),
+                          label: Lang.t('tab_settings')),
+                    ]
+                  : [
+                      BottomNavigationBarItem(
+                          icon: const Icon(Icons.home),
+                          label: Lang.t('tab_home')),
+                      BottomNavigationBarItem(
+                          icon: const Icon(Icons.settings),
+                          label: Lang.t('tab_settings')),
+                    ],
+            ),
       body: Column(children: [
         if (syncMsg.isNotEmpty)
           Container(

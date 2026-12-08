@@ -95,6 +95,30 @@ class ApiClient {
         if (token != null) 'Authorization': 'Bearer $token',
       };
 
+  /// প্রোফাইল ছবির URL (id দিয়ে বানানো হয়; ছবি আছে কি না
+  /// AppUser.photoUrl দেখে বোঝা যায়)।
+  String profilePhotoUrl(String userId) => '$baseUrl/users/$userId/photo';
+
+  /// নিজের প্রোফাইল ছবি আপলোড (base64 JPEG/PNG, ≤৫০০KB)।
+  Future<AppUser> uploadPhoto(String base64) async {
+    final res = await _req('POST', '/auth/photo', {'photo': base64});
+    final current = me ?? await refreshMe();
+    if (current == null) throw Exception(Lang.t('server_error_plain'));
+    final user = current.copyWithPhoto(res['photo_url'] as String?);
+    await saveUser(user);
+    return user;
+  }
+
+  /// নিজের প্রোফাইল ছবি সরানো।
+  Future<AppUser> deletePhoto() async {
+    await _req('DELETE', '/auth/photo');
+    final current = me ?? await refreshMe();
+    if (current == null) throw Exception(Lang.t('server_error_plain'));
+    final user = current.copyWithPhoto(null);
+    await saveUser(user);
+    return user;
+  }
+
   /// পিন বদলানো — পুরনো পিন মিললে তবেই নতুন পিন বসে।
   Future<void> changePin(String oldPin, String newPin) async {
     await _req('PUT', '/auth/pin', {'old_pin': oldPin, 'new_pin': newPin});

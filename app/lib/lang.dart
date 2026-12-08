@@ -1534,5 +1534,72 @@ class Lang {
     'developer_credit': {
       'bn': 'ডেভেলপার: Swap Tech',
       'en': 'Developer: Swap Tech',
-    },  };
+    },
+    // ----- নিচের ট্যাব (v1.3.3: সাজানো ড্যাশবোর্ড) -----
+    'tab_home': {
+      'bn': 'হোম',
+      'en': 'Home',
+    },
+    'tab_customers': {
+      'bn': 'গ্রাহক',
+      'en': 'Customers',
+    },
+    'tab_settings': {
+      'bn': 'সেটিংস',
+      'en': 'Settings',
+    },
+    'customers_list_title': {
+      'bn': 'গ্রাহক তালিকা',
+      'en': 'Customer list',
+    },
+    'your_due': {
+      'bn': 'আপনার বাকি',
+      'en': 'Your due',
+    },
+    // ----- প্রোফাইল ছবি (v1.3.3) -----
+    'change_photo': {
+      'bn': 'ছবি বদলান',
+      'en': 'Change photo',
+    },
+    'remove_photo': {
+      'bn': 'ছবি সরান',
+      'en': 'Remove photo',
+    },
+    'photo_camera': {
+      'bn': 'ক্যামেরা',
+      'en': 'Camera',
+    },
+    'photo_gallery': {
+      'bn': 'গ্যালারি',
+      'en': 'Gallery',
+    },
+    'photo_choose': {
+      'bn': 'ছবি বেছে নিন',
+      'en': 'Choose a photo',
+    },
+    'photo_uploading': {
+      'bn': 'ছবি আপলোড হচ্ছে…',
+      'en': 'Uploading photo…',
+    },
+    'photo_uploaded': {
+      'bn': 'ছবি আপলোড হয়েছে',
+      'en': 'Photo uploaded',
+    },
+    'photo_removed': {
+      'bn': 'ছবি সরানো হয়েছে',
+      'en': 'Photo removed',
+    },
+    'photo_pick_failed': {
+      'bn': 'ছবি নেওয়া যায়নি',
+      'en': "Couldn't pick a photo",
+    },
+    'photo_upload_failed': {
+      'bn': 'ছবি আপলোড হয়নি',
+      'en': 'Photo upload failed',
+    },
+    'photo_remove_confirm': {
+      'bn': 'প্রোফাইল ছবি সরিয়ে ফেলবেন?',
+      'en': 'Remove your profile photo?',
+    },
+  };
 }
