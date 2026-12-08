@@ -81,6 +81,8 @@ async function initDb() {
       value TEXT NOT NULL DEFAULT ''
     );
     ALTER TABLE ledger ADD COLUMN IF NOT EXISTS payment_method TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS shop_address TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS address TEXT;
     CREATE TABLE IF NOT EXISTS expenses (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       shopkeeper_id UUID REFERENCES users(id),
@@ -96,6 +98,9 @@ async function initDb() {
 const userJson = (u) => ({
   id: u.id, name: u.name, phone: u.phone, role: u.role,
   shopkeeper_id: u.shopkeeper_id, shop_name: u.shop_name,
+  shop_address: u.shop_address || null,
+  address: u.address || null,
+  created_at: u.created_at instanceof Date ? u.created_at.toISOString() : (u.created_at || null),
 });
 
 const entryJson = (e) => ({
@@ -193,7 +198,7 @@ app.post('/api/auth/login', async (req, res) => {
 // কাস্টমারকে অবশ্যই একটি দোকান বেছে নিতে হয় (shopkeeper_id)।
 app.get('/api/shops', async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT id, name, phone, shop_name FROM users WHERE role='shopkeeper' ORDER BY shop_name NULLS LAST, name`);
+    `SELECT id, name, phone, shop_name, shop_address FROM users WHERE role='shopkeeper' ORDER BY shop_name NULLS LAST, name`);
   res.json({ shops: rows });
 });
 
@@ -234,6 +239,49 @@ app.get('/api/me', auth, async (req, res) => {
   const { rows } = await pool.query('SELECT * FROM users WHERE id=$1', [req.user.id]);
   if (!rows.length) return res.status(404).json({ error: 'ব্যবহারকারী পাওয়া যায়নি' });
   res.json({ user: userJson(rows[0]) });
+});
+
+// ---------- পিন বদলানো / প্রোফাইল বদলানো ----------
+// নিজের পিন নিজে বদলানো — পুরনো পিন মিললে তবেই নতুন পিন বসে।
+app.put('/api/auth/pin', auth, async (req, res) => {
+  const { old_pin, new_pin } = req.body || {};
+  if (!/^\d{4}$/.test(String(old_pin || '')) || !/^\d{4}$/.test(String(new_pin || ''))) {
+    return res.status(400).json({ error: 'পুরনো ও নতুন — দুটো পিনই ৪ সংখ্যার হতে হবে' });
+  }
+  const { rows } = await pool.query('SELECT * FROM users WHERE id=$1', [req.user.id]);
+  if (!rows.length) return res.status(404).json({ error: 'ব্যবহারকারী পাওয়া যায়নি' });
+  const ok = await bcrypt.compare(String(old_pin), rows[0].pin_hash);
+  if (!ok) return res.status(401).json({ error: 'পুরনো পিন ভুল' });
+  const hash = await bcrypt.hash(String(new_pin), 10);
+  await pool.query('UPDATE users SET pin_hash=$1 WHERE id=$2', [hash, req.user.id]);
+  res.json({ ok: true });
+});
+
+// নিজের নাম / দোকানের নাম / দোকানের ঠিকানা / নিজের ঠিকানা বদলানো।
+// দোকানদার শুধু নিজের দোকানের তথ্য বদলাতে পারে; কাস্টমার শুধু
+// নিজের নাম আর ঠিকানা বদলাতে পারে (দোকানের ফিল্ড দিলে উপেক্ষা করা হয়)।
+app.put('/api/auth/profile', auth, async (req, res) => {
+  const { name, shop_name, shop_address, address } = req.body || {};
+  const { rows } = await pool.query('SELECT * FROM users WHERE id=$1', [req.user.id]);
+  if (!rows.length) return res.status(404).json({ error: 'ব্যবহারকারী পাওয়া যায়নি' });
+  const cur = rows[0];
+  let newName = cur.name;
+  let newShopName = cur.shop_name;
+  let newShopAddress = cur.shop_address;
+  let newAddress = cur.address;
+  if (name !== undefined) {
+    if (!String(name).trim()) return res.status(400).json({ error: 'নাম খালি রাখা যাবে না' });
+    newName = String(name).trim();
+  }
+  if (cur.role === 'shopkeeper') {
+    if (shop_name !== undefined) newShopName = String(shop_name).trim() || null;
+    if (shop_address !== undefined) newShopAddress = String(shop_address).trim() || null;
+  }
+  if (address !== undefined) newAddress = String(address).trim() || null;
+  const { rows: upd } = await pool.query(
+    `UPDATE users SET name=$1, shop_name=$2, shop_address=$3, address=$4 WHERE id=$5 RETURNING *`,
+    [newName, newShopName, newShopAddress, newAddress, req.user.id]);
+  res.json({ user: userJson(upd[0]) });
 });
 
 // ---------- Users ----------
