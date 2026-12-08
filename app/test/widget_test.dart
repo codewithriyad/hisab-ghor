@@ -19,4 +19,24 @@ void main() {
     expect(UpdateChecker.isNewer('1.0.0', '1.1.0'), false);
     expect(UpdateChecker.isNewer('v1.10.0', '1.9.0'), true);
   });
+
+  test('সার্ভার ভার্সন জবাব পার্স (/api/version)', () {
+    final upd = UpdateChecker.fromServerJson(
+        {'version': '1.3.1', 'apk_url': 'https://example.com/x.apk'}, '1.3.0');
+    expect(upd?['version'], 'v1.3.1');
+    expect(upd?['url'], 'https://example.com/x.apk');
+    // নতুন না থাকলে null
+    expect(
+        UpdateChecker.fromServerJson(
+            {'version': '1.3.0', 'apk_url': 'https://example.com/x.apk'},
+            '1.3.0'),
+        null);
+    // apk লিংক না থাকলে null (GitHub ফলব্যাক নেবে)
+    expect(UpdateChecker.fromServerJson({'version': '1.3.1'}, '1.3.0'), null);
+    // সার্ভার origin: /api বাদ যায়
+    expect(UpdateChecker.serverOrigin('https://hisabghor.swaptechbd.com/api'),
+        'https://hisabghor.swaptechbd.com');
+    expect(UpdateChecker.serverOrigin('https://hisabghor.swaptechbd.com/api/'),
+        'https://hisabghor.swaptechbd.com');
+  });
 }
