@@ -22,11 +22,12 @@ class LocalDb {
     final dir = await getDatabasesPath();
     _db = await openDatabase(
       p.join(dir, 'hisab_ghor.db'),
-      version: 5,
+      version: 7,
       onCreate: (db, _) async {
         await db.execute('''
           CREATE TABLE users(id TEXT PRIMARY KEY, name TEXT, phone TEXT,
-            role TEXT, shopkeeper_id TEXT, shop_name TEXT, shop_address TEXT, address TEXT, pin_hash TEXT)''');
+            role TEXT, shopkeeper_id TEXT, shop_name TEXT, shop_code TEXT, shop_address TEXT, address TEXT, pin_hash TEXT,
+            is_verified INTEGER DEFAULT 0, verified_at TEXT, created_at TEXT, usage_streak_start TEXT)''');
         await db.execute('''
           CREATE TABLE ledger(id TEXT PRIMARY KEY, customer_id TEXT,
             customer_name TEXT, type TEXT, amount REAL, date TEXT,
@@ -44,6 +45,8 @@ class LocalDb {
       // v2 → v3: users টেবিলে দোকানের ঠিকানার কলাম।
       // v3 → v4: users টেবিলে কাস্টমারের ঠিকানার কলাম।
       // v4 → v5: ledger টেবিলে পেমেন্টের ছবি আছে কি না (has_proof)।
+      // v5 → v6: users টেবিলে দোকান কোডের কলাম।
+      // v6 → v7: users টেবিলে ভেরিফাইড ব্যাজের কলাম।
       onUpgrade: (db, oldVersion, _) async {
         if (oldVersion < 2) {
           await db.execute('ALTER TABLE ledger ADD COLUMN payment_method TEXT');
@@ -59,6 +62,15 @@ class LocalDb {
         }
         if (oldVersion < 5) {
           await db.execute('ALTER TABLE ledger ADD COLUMN has_proof INTEGER DEFAULT 0');
+        }
+        if (oldVersion < 6) {
+          await db.execute('ALTER TABLE users ADD COLUMN shop_code TEXT');
+        }
+        if (oldVersion < 7) {
+          await db.execute('ALTER TABLE users ADD COLUMN is_verified INTEGER DEFAULT 0');
+          await db.execute('ALTER TABLE users ADD COLUMN verified_at TEXT');
+          await db.execute('ALTER TABLE users ADD COLUMN created_at TEXT');
+          await db.execute('ALTER TABLE users ADD COLUMN usage_streak_start TEXT');
         }
       },
     );

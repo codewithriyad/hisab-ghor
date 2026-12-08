@@ -251,6 +251,11 @@ class _HomeScreenState extends State<HomeScreen> {
     UpdateService.instance.update.addListener(_onUpdate);
     UpdateService.instance.checkNow();
     _loadAnnouncement();
+    // ক্যাশ করা me-তে নতুন ফিল্ড (দোকান কোড, ভেরিফাইড ব্যাজ) নাও
+    // থাকতে পারে — সার্ভার থেকে তাজা তথ্য নিয়ে আপডেট করো।
+    widget.api.refreshMe().then((u) {
+      if (u != null && mounted) widget.onProfileChanged?.call(u);
+    });
     // গুগল কানেক্ট থাকলে সার্ভারে আবার জানাও (প্যানেলে দেখাতে)।
     DriveBackupService.reportGoogleStatus(widget.api);
   }

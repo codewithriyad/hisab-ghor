@@ -146,6 +146,7 @@ class _ReportScreenState extends State<ReportScreen> {
                       ownerName: widget.me.name,
                       shopPhone: shop.phone,
                       shopAddress: shop.address,
+                      shopVerified: shop.verified,
                       title: _weekly
                           ? '${Lang.t('summary_title_week')} — ${_periodLabel}'
                           : null,

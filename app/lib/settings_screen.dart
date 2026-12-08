@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'backup_scheduler.dart';
+import 'certificate_screen.dart';
 import 'drive_backup.dart';
 import 'lang.dart';
 import 'local_db.dart';
@@ -490,6 +491,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onPressed: _profileBusy ? null : _saveProfile,
           child: Text(Lang.t('save'), style: const TextStyle(fontSize: 16)),
         ),
+        // ভেরিফাইড ব্যাজ — টানা ৬ মাস ব্যবহারে মেলে।
+        // ভেরিফাইড দোকানদার এখান থেকে সার্টিফিকেট দেখতে ও PDF পাঠাতে পারে।
+        if (widget.me.isShopkeeper) ...[
+          const SizedBox(height: 16),
+          if (widget.me.isVerified) ...[
+            Row(children: [
+              const Icon(Icons.verified, color: Color(0xFF1D7BF5), size: 24),
+              const SizedBox(width: 8),
+              Text(Lang.t('verified_shop'),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1D7BF5))),
+            ]),
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => CertificateScreen(me: widget.me)),
+                ),
+                icon: const Icon(Icons.workspace_premium, size: 22),
+                label: Text(Lang.t('certificate_title'), style: const TextStyle(fontSize: 16)),
+              ),
+            ),
+          ] else
+            Row(children: [
+              const Icon(Icons.verified_outlined, color: Colors.grey, size: 24),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  widget.me.monthsToVerified > 0
+                      ? Lang.t('verified_in_months').replaceAll('{n}', bn('${widget.me.monthsToVerified}'))
+                      : Lang.t('verified_keep_active'),
+                  style: const TextStyle(fontSize: 15, color: Colors.grey),
+                ),
+              ),
+            ]),
+        ],
         const SizedBox(height: 16),
         Text(Lang.t('change_pin_title'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         const SizedBox(height: 8),

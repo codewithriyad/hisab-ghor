@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
+import 'certificate_screen.dart';
 import 'lang.dart';
 import 'local_db.dart';
 import 'models.dart';
@@ -135,26 +136,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _pin = TextEditingController();
   final _pin2 = TextEditingController();
   final _shopName = TextEditingController();
+  final _shopCode = TextEditingController();
   String _role = 'customer';
-  List<Map<String, dynamic>> _shops = [];
-  String? _shopId;
-  bool _shopsLoading = true;
   bool _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadShops();
-  }
-
-  Future<void> _loadShops() async {
-    try {
-      _shops = await widget.api.listShops();
-    } catch (_) {
-      _shops = [];
-    }
-    if (mounted) setState(() => _shopsLoading = false);
-  }
 
   String _err(Object e) => e.toString().replaceFirst('Exception: ', '');
 
@@ -167,13 +151,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (!RegExp(r'^\d{4}$').hasMatch(pin)) { snack(context, Lang.t('enter_pin')); return; }
     if (pin != _pin2.text.trim()) { snack(context, Lang.t('pin_mismatch')); return; }
     if (_role == 'shopkeeper' && _shopName.text.trim().isEmpty) { snack(context, Lang.t('enter_shop_name')); return; }
-    if (_role == 'customer' && _shopId == null) { snack(context, Lang.t('choose_shop')); return; }
+    // কাস্টমার দোকান কোড দিয়ে দোকানে যুক্ত হয় — কোড ছাড়া রেজিস্টার হবে না।
+    String? code;
+    if (_role == 'customer') {
+      code = normalizeShopCode(_shopCode.text);
+      if (code == null) { snack(context, Lang.t('invalid_shop_code')); return; }
+    }
     setState(() => _busy = true);
     try {
       final user = await widget.api.register(
         name: name, phone: phone, pin: pin, role: _role,
         shopName: _role == 'shopkeeper' ? _shopName.text.trim() : null,
-        shopkeeperId: _role == 'customer' ? _shopId : null,
+        shopCode: _role == 'customer' ? code : null,
       );
       await LocalDb.saveUsers([user]);
       if (!mounted) return;
@@ -238,21 +227,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
             ],
             if (_role == 'customer') ...[
               const SizedBox(height: 12),
-              if (_shopsLoading)
-                const Center(child: CircularProgressIndicator())
-              else if (_shops.isEmpty)
-                Text(Lang.t('no_shops_yet'),
-                    style: const TextStyle(color: Colors.grey, fontSize: 15))
-              else
-                DropdownButtonFormField<String>(
-                  value: _shopId,
-                  decoration: InputDecoration(labelText: Lang.t('which_shop'), border: const OutlineInputBorder()),
-                  items: _shops.map((s) => DropdownMenuItem<String>(
-                    value: '${s['id']}',
-                    child: Text('${s['shop_name'] ?? s['name']} — ${s['name']}'),
-                  )).toList(),
-                  onChanged: (v) => setState(() => _shopId = v),
+              TextField(
+                controller: _shopCode,
+                textCapitalization: TextCapitalization.characters,
+                decoration: InputDecoration(
+                  labelText: Lang.t('shop_code'),
+                  hintText: 'HG-4821',
+                  helperText: Lang.t('shop_code_hint'),
+                  border: const OutlineInputBorder(),
                 ),
+              ),
             ],
             const SizedBox(height: 16),
             FilledButton(
@@ -455,6 +439,7 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
                         role: me.role,
                         shopName: shop.name,
                         shopAddress: shop.address,
+                        isVerified: shop.verified,
                       ),
                       customer: customer,
                       amount: amount,
@@ -488,6 +473,8 @@ class LedgerView extends StatefulWidget {
 class _LedgerViewState extends State<LedgerView> {
   List<LedgerEntry> _entries = [];
   bool _loading = true;
+  // কাস্টমারের দোকানের অবস্থা (Shop Status) — সার্ভার থেকে একবারই আনা হয়।
+  ({String name, bool verified})? _shop;
   // মাসের ফিল্টার: 'all' মানে সব মাস; নাহলে 'yyyy-MM' চাবি।
   String _monthFilter = 'all';
 
@@ -495,6 +482,12 @@ class _LedgerViewState extends State<LedgerView> {
   void initState() {
     super.initState();
     _load();
+    if (widget.me.isCustomer) _loadShop();
+  }
+
+  Future<void> _loadShop() async {
+    final shop = await widget.api.shopStatus();
+    if (mounted) setState(() => _shop = shop);
   }
 
   Future<void> _load() async {
@@ -561,6 +554,45 @@ class _LedgerViewState extends State<LedgerView> {
         label: Text(Lang.t('add_entry'), style: const TextStyle(fontSize: 16)),
       ),
       body: Column(children: [
+      // দোকানদারের অবস্থা (Shop Status) — শুধু কাস্টমার নিজের দোকানেরটা দেখে:
+      // দোকানের নাম + ভেরিফাইড হলে নীল টিক, না হলে "ভেরিফাইড নয়"।
+      if (widget.me.isCustomer && _shop != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+            decoration: BoxDecoration(
+                color: const Color(0xFFC9A227).withOpacity(0.12),
+                borderRadius: BorderRadius.circular(16)),
+            child: Row(children: [
+              const Icon(Icons.store, size: 26),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(Lang.t('shop_status'), style: const TextStyle(fontSize: 14, color: Colors.grey)),
+                  Row(children: [
+                    Flexible(
+                      child: Text(_shop!.name,
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                          overflow: TextOverflow.ellipsis),
+                    ),
+                    const SizedBox(width: 6),
+                    if (_shop!.verified) ...[
+                      const Icon(Icons.verified, color: Color(0xFF1D7BF5), size: 22),
+                      const SizedBox(width: 4),
+                      Text(Lang.t('verified'),
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1D7BF5))),
+                    ] else ...[
+                      const Icon(Icons.verified_outlined, color: Colors.grey, size: 22),
+                      const SizedBox(width: 4),
+                      Text(Lang.t('not_verified'), style: const TextStyle(fontSize: 15, color: Colors.grey)),
+                    ],
+                  ]),
+                ]),
+              ),
+            ]),
+          ),
+        ),
       Padding(
         padding: const EdgeInsets.all(16),
         child: Row(children: [
@@ -617,6 +649,7 @@ class _LedgerViewState extends State<LedgerView> {
                       shopName: shop.name,
                       shopPhone: shop.phone,
                       shopAddress: shop.address,
+                      shopVerified: shop.verified,
                     ),
                   ),
                 );
@@ -776,6 +809,7 @@ Future<void> showReceiptDialog(BuildContext context, {
     shopName: shopName,
     shopPhone: shop.phone,
     shopAddress: shop.shopAddress ?? '',
+    shopVerified: shop.isVerified,
     customer: customer,
     amount: amount,
     method: method,
@@ -1092,7 +1126,7 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
       context,
       MaterialPageRoute(
         builder: (_) => ShopDueListPdfPreviewScreen(
-          due: due, shopName: shop.name, shopPhone: shop.phone, shopAddress: shop.address),
+          due: due, shopName: shop.name, shopPhone: shop.phone, shopAddress: shop.address, shopVerified: shop.verified),
       ),
     );
   }
@@ -1115,6 +1149,14 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
   Future<void> _copyPhone(String phone) async {
     await Clipboard.setData(ClipboardData(text: phone));
     if (mounted) snack(context, Lang.t('phone_copied'));
+  }
+
+  /// দোকান কোড কপি — কাস্টমারকে কোডটা পাঠাতে সুবিধা।
+  Future<void> _copyShopCode() async {
+    final code = widget.me.shopCode;
+    if (code == null || code.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: code));
+    if (mounted) snack(context, Lang.t('shop_code_copied'));
   }
 
   Future<void> _call(String phone) async {
@@ -1212,6 +1254,76 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
             Expanded(child: _shopCard(Lang.t('total_customers'), bn('${_customers.length}'), Colors.orange)),
           ]),
         ),
+        // দোকান কোড — কাস্টমার এই কোড দিয়ে রেজিস্ট্রেশন করে দোকানে যুক্ত হয়।
+        // ভেরিফাইড দোকানের নামের পাশে নীল টিক।
+        if ((widget.me.shopCode != null && widget.me.shopCode!.isNotEmpty) || widget.me.isVerified)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+              decoration: BoxDecoration(
+                  color: const Color(0xFFC9A227).withOpacity(0.14),
+                  borderRadius: BorderRadius.circular(16)),
+              child: Column(children: [
+                Row(children: [
+                  const Icon(Icons.store, size: 26),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Row(children: [
+                      Flexible(
+                        child: Text(widget.me.shopName ?? widget.me.name,
+                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                            overflow: TextOverflow.ellipsis),
+                      ),
+                      if (widget.me.isVerified) ...[
+                        const SizedBox(width: 6),
+                        const Icon(Icons.verified, color: Color(0xFF1D7BF5), size: 24),
+                        const SizedBox(width: 4),
+                        Text(Lang.t('verified'),
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1D7BF5))),
+                      ],
+                    ]),
+                  ),
+                ]),
+                if (widget.me.shopCode != null && widget.me.shopCode!.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    const Icon(Icons.key, size: 26),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(Lang.t('your_shop_code'),
+                            style: const TextStyle(fontSize: 15, color: Colors.grey)),
+                        Text(widget.me.shopCode!,
+                            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, letterSpacing: 1)),
+                      ]),
+                    ),
+                    IconButton(
+                      iconSize: 28,
+                      icon: const Icon(Icons.copy),
+                      tooltip: Lang.t('shop_code_copied'),
+                      onPressed: _copyShopCode,
+                    ),
+                  ]),
+                ],
+                // ভেরিফাইড সার্টিফিকেট — শুধু ভেরিফাইড দোকানদার পায়।
+                if (widget.me.isVerified) ...[
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => CertificateScreen(me: widget.me)),
+                      ),
+                      icon: const Icon(Icons.workspace_premium, size: 22),
+                      label: Text(Lang.t('certificate_title'), style: const TextStyle(fontSize: 16)),
+                    ),
+                  ),
+                ],
+              ]),
+            ),
+          ),
         // আজকের হিসাব — আজকের বাকি/জমা/লেনদেনের সংখ্যা।
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),

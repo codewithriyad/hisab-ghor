@@ -8,6 +8,15 @@ import 'models.dart';
 
 /// সার্ভার API ক্লায়েন্ট — সার্ভারই সত্যের উৎস।
 /// ডিফল্ট সার্ভার: https://hisabghor.swaptechbd.com/api (Settings থেকে বদলানো যায়)।
+/// দোকান কোড normalize: ফাঁকা বাদ, বড় হাতের অক্ষর, ড্যাশ থাকুক বা
+/// না থাকুক — "hg4821" / "HG-4821" / "HG 4821" সব "HG-4821"।
+/// ৪ ডিজিট না হলে null (সার্ভারও একই নিয়মে যাচাই করে)।
+String? normalizeShopCode(String raw) {
+  final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+  if (!RegExp(r'^\d{4}$').hasMatch(digits)) return null;
+  return 'HG-$digits';
+}
+
 class ApiClient {
   static const defaultServerUrl = 'https://hisabghor.swaptechbd.com/api';
   static const _kServerUrl = 'server_url';
@@ -99,23 +108,54 @@ class ApiClient {
     return user;
   }
 
+  /// সার্ভার থেকে নিজের তাজা তথ্য (যেমন দোকান কোড, ভেরিফাইড ব্যাজ)
+  /// নিয়ে ক্যাশ আপডেট করো — ক্যাশ করা তথ্যে নতুন ফিল্ড নাও থাকতে পারে।
+  Future<AppUser?> refreshMe() async {
+    try {
+      final res = await _req('GET', '/me');
+      final user = AppUser.fromJson(res['user']);
+      await saveUser(user);
+      return user;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// PDF হেডারের দোকানের তথ্য — দোকানদারের নিজের, কাস্টমারের
-  /// ক্ষেত্রে তার দোকানের (/api/shops থেকে)।
-  Future<({String name, String phone, String address})> shopHeader(AppUser me) async {
+  /// ক্ষেত্রে তার দোকানের (নিজের দোকানটাই — কোনো তালিকা নয়)।
+  Future<({String name, String phone, String address, bool verified})> shopHeader(AppUser me) async {
     if (me.isShopkeeper || me.isOwner) {
-      return (name: me.shopName ?? me.name, phone: me.phone, address: me.shopAddress ?? '');
+      return (name: me.shopName ?? me.name, phone: me.phone, address: me.shopAddress ?? '', verified: me.isVerified);
     }
     try {
-      final shops = await listShops();
-      final s = shops.firstWhere((x) => '${x['id']}' == me.shopkeeperId);
-      return (
-        name: '${s['shop_name'] ?? s['name'] ?? ''}',
-        phone: '${s['phone'] ?? ''}',
-        address: '${s['shop_address'] ?? ''}',
-      );
-    } catch (_) {
-      return (name: me.shopName ?? me.name, phone: '', address: '');
-    }
+      final res = await _req('GET', '/my-shop');
+      final s = res['shop'];
+      if (s is Map<String, dynamic>) {
+        return (
+          name: '${s['shop_name'] ?? s['name'] ?? ''}',
+          phone: '${s['phone'] ?? ''}',
+          address: '${s['shop_address'] ?? ''}',
+          verified: s['is_verified'] == true,
+        );
+      }
+    } catch (_) {}
+    return (name: me.shopName ?? me.name, phone: '', address: '', verified: false);
+  }
+
+  /// কাস্টমারের দোকানের অবস্থা (Shop Status) — দোকানের নাম + ভেরিফাইড কি না।
+  /// সার্ভারে পৌঁছানো না গেলে null (অফলাইনে ভুল অবস্থা দেখানো যাবে না)।
+  Future<({String name, bool verified})?> shopStatus() async {
+    try {
+      final res = await _req('GET', '/my-shop');
+      final s = res['shop'];
+      if (s is Map<String, dynamic>) {
+        return (
+          name: '${s['shop_name'] ?? s['name'] ?? ''}',
+          verified: s['is_verified'] == true,
+        );
+      }
+    } catch (_) {}
+    return null;
   }
 
   Future<void> clearSession() async {
@@ -164,19 +204,20 @@ class ApiClient {
   }
 
   /// নিজে নিজে অ্যাকাউন্ট খোলা (পাবলিক) — সফল হলে সাথে সাথে লগইন হয়।
+  /// কাস্টমার দোকান কোড (HG-XXXX) দিয়ে দোকানে যুক্ত হয়।
   Future<AppUser> register({
     required String name,
     required String phone,
     required String pin,
     required String role,
     String? shopName,
-    String? shopkeeperId,
+    String? shopCode,
   }) async {
     final res = await _req('POST', '/auth/register', {
       'name': name, 'phone': phone, 'pin': pin, 'role': role,
       'app_version': await appVersion(),
       if (shopName != null) 'shop_name': shopName,
-      if (shopkeeperId != null) 'shopkeeper_id': shopkeeperId,
+      if (shopCode != null) 'shop_code': shopCode,
     });
     final user = AppUser.fromJson(res['user']);
     await saveSession('${res['token']}', user);
@@ -193,12 +234,6 @@ class ApiClient {
     } catch (_) {
       return null;
     }
-  }
-
-  /// দোকানের তালিকা (কাস্টমার নিবন্ধনের সময় দোকান বাছাইয়ের জন্য)।
-  Future<List<Map<String, dynamic>>> listShops() async {
-    final res = await _req('GET', '/shops');
-    return (res['shops'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
   Future<List<AppUser>> listUsers() async {

@@ -14,10 +14,18 @@ const _pdfFont = 'Hind Siliguri';
 TextStyle _t(double size, {FontWeight? weight, Color? color}) =>
     TextStyle(fontFamily: _pdfFont, fontSize: size, fontWeight: weight, color: color);
 
-Widget _pdfHeader(String shopName, String title, List<String> lines) => Column(
+Widget _pdfHeader(String shopName, String title, List<String> lines, {bool verified = false}) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(shopName, style: _t(26, weight: FontWeight.bold)),
+        Row(children: [
+          Flexible(child: Text(shopName, style: _t(26, weight: FontWeight.bold))),
+          if (verified) ...[
+            const SizedBox(width: 8),
+            const Icon(Icons.verified, color: Color(0xFF1D7BF5), size: 26),
+            const SizedBox(width: 4),
+            Text(Lang.t('verified'), style: _t(15, weight: FontWeight.bold, color: const Color(0xFF1D7BF5))),
+          ],
+        ]),
         Text(title, style: _t(15, color: Colors.grey.shade700)),
         const SizedBox(height: 6),
         for (final l in lines) Text(l, style: _t(14)),
@@ -70,7 +78,8 @@ class LedgerPdfView extends StatelessWidget {
   final String shopName;
   final String shopPhone;
   final String shopAddress;
-  const LedgerPdfView({super.key, required this.customer, required this.entries, required this.shopName, this.shopPhone = '', this.shopAddress = ''});
+  final bool shopVerified;
+  const LedgerPdfView({super.key, required this.customer, required this.entries, required this.shopName, this.shopPhone = '', this.shopAddress = '', this.shopVerified = false});
 
   @override
   Widget build(BuildContext context) {
@@ -86,7 +95,7 @@ class LedgerPdfView extends StatelessWidget {
           if (customer.address != null && customer.address!.isNotEmpty)
             Lang.t('pdf_customer_address').replaceAll('{address}', customer.address!),
           Lang.t('pdf_date').replaceAll('{date}', bnDate(DateTime.now())),
-        ]),
+        ], verified: shopVerified),
         Table(
           border: TableBorder.all(color: Colors.grey.shade400),
           columnWidths: const {
@@ -126,7 +135,8 @@ class MonthlyPdfView extends StatelessWidget {
   final String shopPhone;
   final String shopAddress;
   final String? title;
-  const MonthlyPdfView({super.key, required this.month, required this.entries, required this.shopName, required this.ownerName, this.shopPhone = '', this.shopAddress = '', this.title});
+  final bool shopVerified;
+  const MonthlyPdfView({super.key, required this.month, required this.entries, required this.shopName, required this.ownerName, this.shopPhone = '', this.shopAddress = '', this.title, this.shopVerified = false});
 
   @override
   Widget build(BuildContext context) {
@@ -140,7 +150,7 @@ class MonthlyPdfView extends StatelessWidget {
           ownerName,
           ...shopInfoLines(shopPhone, shopAddress),
           Lang.t('total_transactions').replaceAll('{count}', bn('${sorted.length}')),
-        ]),
+        ], verified: shopVerified),
         Table(
           border: TableBorder.all(color: Colors.grey.shade400),
           columnWidths: const {
@@ -179,7 +189,8 @@ class ShopDueListPdfView extends StatelessWidget {
   final String shopName;
   final String shopPhone;
   final String shopAddress;
-  const ShopDueListPdfView({super.key, required this.due, required this.shopName, this.shopPhone = '', this.shopAddress = ''});
+  final bool shopVerified;
+  const ShopDueListPdfView({super.key, required this.due, required this.shopName, this.shopPhone = '', this.shopAddress = '', this.shopVerified = false});
 
   @override
   Widget build(BuildContext context) {
@@ -195,7 +206,7 @@ class ShopDueListPdfView extends StatelessWidget {
           Lang.t('remind_all_header')
               .replaceAll('{count}', bn('${sorted.length}'))
               .replaceAll('{amount}', taka(total)),
-        ]),
+        ], verified: shopVerified),
         Table(
           border: TableBorder.all(color: Colors.grey.shade400),
           columnWidths: const {
@@ -231,6 +242,7 @@ class ReceiptPdfView extends StatelessWidget {
   final String method; // cash | bkash | nagad
   final DateTime date;
   final double balanceAfter;
+  final bool shopVerified;
   const ReceiptPdfView({
     super.key,
     required this.shopName,
@@ -241,6 +253,7 @@ class ReceiptPdfView extends StatelessWidget {
     required this.balanceAfter,
     this.shopPhone = '',
     this.shopAddress = '',
+    this.shopVerified = false,
   });
 
   String get _methodLabel => switch (method) {
@@ -257,7 +270,7 @@ class ReceiptPdfView extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         _pdfHeader(shopName, Lang.t('receipt_title'), [
           ...shopInfoLines(shopPhone, shopAddress),
-        ]),
+        ], verified: shopVerified),
         const SizedBox(height: 8),
         Text(Lang.t('receipt_customer').replaceAll('{name}', customer.name),
             style: _t(16)),

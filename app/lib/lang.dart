@@ -147,13 +147,94 @@ class Lang {
       'bn': 'দোকানের নাম',
       'en': 'Shop name',
     },
-    'no_shops_yet': {
-      'bn': 'এখনো কোনো দোকান নেই — প্রথমে একজন দোকানদার অ্যাকাউন্ট খুলুন।',
-      'en': 'No shop yet — a shopkeeper needs to create an account first.',
+    'shop_code': {
+      'bn': 'দোকান কোড',
+      'en': 'Shop code',
     },
-    'which_shop': {
-      'bn': 'কোন দোকানের কাস্টমার?',
-      'en': 'Which shop are you a customer of?',
+    'shop_code_hint': {
+      'bn': 'দোকানদারের কাছ থেকে কোডটি নিন',
+      'en': 'Ask your shopkeeper for the code',
+    },
+    'enter_shop_code': {
+      'bn': 'দোকান কোড দিন',
+      'en': 'Enter the shop code',
+    },
+    'invalid_shop_code': {
+      'bn': 'দোকান কোডটি সঠিক নয় — যেমন HG-4821',
+      'en': 'The shop code is not correct — e.g. HG-4821',
+    },
+    'your_shop_code': {
+      'bn': 'আপনার দোকান কোড',
+      'en': 'Your shop code',
+    },
+    'shop_code_copied': {
+      'bn': 'কোড কপি হয়েছে',
+      'en': 'Code copied',
+    },
+    // ----- ভেরিফাইড ব্যাজ + সার্টিফিকেট -----
+    'verified': {
+      'bn': 'ভেরিফাইড',
+      'en': 'Verified',
+    },
+    'verified_shop': {
+      'bn': 'ভেরিফাইড দোকান',
+      'en': 'Verified shop',
+    },
+    'verified_in_months': {
+      'bn': 'ভেরিফাইড হতে আর {n} মাস',
+      'en': '{n} more months to get verified',
+    },
+    'verified_keep_active': {
+      'bn': 'নিয়মিত অ্যাপ ব্যবহার করলেই ভেরিফাইড ব্যাজ পাবেন',
+      'en': 'Keep using the app regularly to get the verified badge',
+    },
+    'certificate_title': {
+      'bn': 'ভেরিফাইড সার্টিফিকেট',
+      'en': 'Verified Certificate',
+    },
+    'certificate_heading': {
+      'bn': 'হিসাব ঘর ভেরিফাইড দোকান',
+      'en': 'Hisab Ghor Verified Shop',
+    },
+    'certificate_note': {
+      'bn': 'এই দোকানটি হিসাব ঘর অ্যাপে যাচাইকৃত দোকান হিসেবে নিবন্ধিত।',
+      'en': 'This shop is registered as a verified shop on the Hisab Ghor app.',
+    },
+    'certificate_verified_on': {
+      'bn': 'ভেরিফাইড: {date}',
+      'en': 'Verified: {date}',
+    },
+    'certificate_pdf': {
+      'bn': 'সার্টিফিকেট PDF পাঠান',
+      'en': 'Share certificate PDF',
+    },
+    'certificate_proves': {
+      'bn': 'এই সার্টিফিকেটটি প্রমাণ করে যে',
+      'en': 'This certificate proves that',
+    },
+    'certificate_body': {
+      'bn': 'উক্ত দোকানটি হিসাব ঘর কর্তৃক যাচাইকৃত একটি বিশ্বস্ত দোকান হিসেবে স্বীকৃতি পেয়েছে।',
+      'en': 'This shop is recognised as a trusted shop verified by Hisab Ghor.',
+    },
+    'certificate_no': {
+      'bn': 'সার্টিফিকেট নং',
+      'en': 'Certificate No.',
+    },
+    'certificate_owner': {
+      'bn': 'দোকানের মালিক',
+      'en': 'Shop owner',
+    },
+    'certificate_verified_date': {
+      'bn': 'ভেরিফাইডের তারিখ',
+      'en': 'Verified on',
+    },
+    'shop_status': {
+      'bn': 'দোকানদারের অবস্থা',
+      'en': 'Shop Status',
+    },
+    'not_verified': {
+      'bn': 'ভেরিফাইড নয়',
+      'en': 'Not verified',
     },
     'enter_name': {
       'bn': 'নাম দিন',
@@ -174,10 +255,6 @@ class Lang {
     'enter_shop_name': {
       'bn': 'দোকানের নাম দিন',
       'en': 'Enter the shop name',
-    },
-    'choose_shop': {
-      'bn': 'দোকান বেছে নিন',
-      'en': 'Choose a shop',
     },
     // ----- এন্ট্রি ডায়ালগ -----
     'new_entry': {

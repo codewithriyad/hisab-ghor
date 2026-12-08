@@ -8,8 +8,13 @@ class AppUser {
   final String role; // root | shopkeeper | customer
   final String? shopkeeperId; // কাস্টমারের ক্ষেত্রে: কোন দোকানদারের কাস্টমার
   final String? shopName;
+  final String? shopCode; // দোকান কোড (HG-XXXX) — দোকানদারের নিজের, কাস্টমারের দোকানের
   final String? shopAddress; // দোকানের ঠিকানা (দোকানদার প্রোফাইল থেকে)
   final String? address; // কাস্টমারের ঠিকানা (কাস্টমার প্রোফাইল থেকে)
+  final bool isVerified; // ভেরিফাইড ব্যাজ (নীল টিক) — শুধু দোকানদার পায়
+  final String? verifiedAt; // ভেরিফাইড হওয়ার তারিখ (ISO)
+  final String? createdAt; // অ্যাকাউন্ট খোলার তারিখ (ISO)
+  final String? usageStreakStart; // টানা ব্যবহার শুরুর তারিখ (ISO)
 
   const AppUser({
     required this.id,
@@ -18,9 +23,29 @@ class AppUser {
     required this.role,
     this.shopkeeperId,
     this.shopName,
+    this.shopCode,
     this.shopAddress,
     this.address,
+    this.isVerified = false,
+    this.verifiedAt,
+    this.createdAt,
+    this.usageStreakStart,
   });
+
+  /// ভেরিফাইড হতে আর কত মাস — টানা ব্যবহার শুরুর দিন থেকে
+  /// (৬ মাসের নিয়ম; ৩০ দিনের বেশি না এলে streak আবার শুরু হয়)।
+  /// ৬ মাস পূর্ণ হলে 0।
+  int get monthsToVerified {
+    final start = usageStreakStart ?? createdAt;
+    if (start == null) return 6;
+    final c = DateTime.tryParse(start);
+    if (c == null) return 6;
+    final now = DateTime.now();
+    var months = (now.year - c.year) * 12 + (now.month - c.month);
+    if (now.day < c.day) months -= 1;
+    final left = 6 - months;
+    return left < 0 ? 0 : left;
+  }
 
   bool get isOwner => role == 'root';
   bool get isShopkeeper => role == 'shopkeeper';
@@ -40,8 +65,13 @@ class AppUser {
         role: '${j['role'] ?? 'customer'}',
         shopkeeperId: j['shopkeeper_id']?.toString(),
         shopName: j['shop_name']?.toString(),
+        shopCode: j['shop_code']?.toString(),
         shopAddress: j['shop_address']?.toString(),
         address: j['address']?.toString(),
+        isVerified: j['is_verified'] == true || j['is_verified'] == 1,
+        verifiedAt: j['verified_at']?.toString(),
+        createdAt: j['created_at']?.toString(),
+        usageStreakStart: j['usage_streak_start']?.toString(),
       );
 
   Map<String, dynamic> toJson() => {
@@ -51,8 +81,13 @@ class AppUser {
         'role': role,
         'shopkeeper_id': shopkeeperId,
         'shop_name': shopName,
+        'shop_code': shopCode,
         'shop_address': shopAddress,
         'address': address,
+        'is_verified': isVerified,
+        'verified_at': verifiedAt,
+        'created_at': createdAt,
+        'usage_streak_start': usageStreakStart,
       };
 
   Map<String, dynamic> toDb() => toJson();

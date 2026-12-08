@@ -103,12 +103,13 @@ class CustomerPdfPreviewScreen extends StatelessWidget {
   final String shopName;
   final String shopPhone;
   final String shopAddress;
+  final bool shopVerified;
   const CustomerPdfPreviewScreen(
-      {super.key, required this.customer, required this.entries, required this.shopName, this.shopPhone = '', this.shopAddress = ''});
+      {super.key, required this.customer, required this.entries, required this.shopName, this.shopPhone = '', this.shopAddress = '', this.shopVerified = false});
 
   @override
   Widget build(BuildContext context) {
-    final view = LedgerPdfView(customer: customer, entries: entries, shopName: shopName, shopPhone: shopPhone, shopAddress: shopAddress);
+    final view = LedgerPdfView(customer: customer, entries: entries, shopName: shopName, shopPhone: shopPhone, shopAddress: shopAddress, shopVerified: shopVerified);
     return Scaffold(
       appBar: AppBar(title: Text(Lang.t('pdf_ledger_appbar'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
       body: SingleChildScrollView(child: view),
@@ -150,13 +151,14 @@ class MonthlyPdfPreviewScreen extends StatelessWidget {
   final String shopPhone;
   final String shopAddress;
   final String? title;
+  final bool shopVerified;
   const MonthlyPdfPreviewScreen(
-      {super.key, required this.month, required this.entries, required this.shopName, required this.ownerName, this.shopPhone = '', this.shopAddress = '', this.title});
+      {super.key, required this.month, required this.entries, required this.shopName, required this.ownerName, this.shopPhone = '', this.shopAddress = '', this.title, this.shopVerified = false});
 
   @override
   Widget build(BuildContext context) {
     final view = MonthlyPdfView(
-        month: month, entries: entries, shopName: shopName, ownerName: ownerName, shopPhone: shopPhone, shopAddress: shopAddress, title: title);
+        month: month, entries: entries, shopName: shopName, ownerName: ownerName, shopPhone: shopPhone, shopAddress: shopAddress, title: title, shopVerified: shopVerified);
     return Scaffold(
       appBar: AppBar(title: Text(Lang.t('pdf_monthly_appbar'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
       body: SingleChildScrollView(child: view),
@@ -196,12 +198,13 @@ class ShopDueListPdfPreviewScreen extends StatelessWidget {
   final String shopName;
   final String shopPhone;
   final String shopAddress;
+  final bool shopVerified;
   const ShopDueListPdfPreviewScreen(
-      {super.key, required this.due, required this.shopName, this.shopPhone = '', this.shopAddress = ''});
+      {super.key, required this.due, required this.shopName, this.shopPhone = '', this.shopAddress = '', this.shopVerified = false});
 
   @override
   Widget build(BuildContext context) {
-    final view = ShopDueListPdfView(due: due, shopName: shopName, shopPhone: shopPhone, shopAddress: shopAddress);
+    final view = ShopDueListPdfView(due: due, shopName: shopName, shopPhone: shopPhone, shopAddress: shopAddress, shopVerified: shopVerified);
     return Scaffold(
       appBar: AppBar(title: Text(Lang.t('all_due_pdf'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
       body: SingleChildScrollView(child: view),

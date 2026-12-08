@@ -53,6 +53,11 @@ String bnMonthYear(DateTime d) => Lang.isEn
     ? '${_enMonths[d.month - 1]} ${d.year}'
     : '${_bnMonths[d.month - 1]} ${bn('${d.year}')}';
 
+/// লম্বা তারিখ: "৮ ডিসেম্বর ২০২৬" / "8 December 2026"।
+String bnLongDate(DateTime d) => Lang.isEn
+    ? '${d.day} ${_enMonths[d.month - 1]} ${d.year}'
+    : '${bn('${d.day}')} ${_bnMonths[d.month - 1]} ${bn('${d.year}')}';
+
 /// "yyyy-MM" আকারের মাস-চাবি।
 String monthKey(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}';
