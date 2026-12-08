@@ -127,7 +127,65 @@ async function initDb() {
       date DATE NOT NULL,
       created_at TIMESTAMPTZ DEFAULT now()
     );
+    -- একাধিক দোকান (v1.3.5): প্রতিটা দোকান/ব্রাঞ্চ/ব্যবসা আলাদা রো।
+    -- নাম, ঠিকানা, কোড, ভেরিফাইড ব্যাজ, streak — সব দোকান-ভিত্তিক;
+    -- এক দোকানের ব্যাজ অন্য দোকানে ছড়ায় না।
+    CREATE TABLE IF NOT EXISTS shops (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      address TEXT,
+      code TEXT UNIQUE NOT NULL,
+      is_verified BOOLEAN NOT NULL DEFAULT FALSE,
+      verified_at TIMESTAMPTZ,
+      verified_source TEXT,
+      usage_streak_start TIMESTAMPTZ DEFAULT now(),
+      created_at TIMESTAMPTZ DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS idx_shops_owner ON shops(owner_id, created_at);
+    -- কাস্টমার/কর্মচারী কোন দোকানের (shopkeeper_id আগের মতোই মালিক)।
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS shop_id UUID REFERENCES shops(id) ON DELETE SET NULL;
+    -- কর্মচারী অনুমোদন: দোকানদার অনুমোদন না দিলে false থাকে,
+    -- লগইন/ডাটা পায় না। বাকি সব রোলের জন্য ডিফল্ট true।
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS is_approved BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE expenses ADD COLUMN IF NOT EXISTS shop_id UUID REFERENCES shops(id) ON DELETE SET NULL;
+    ALTER TABLE ledger ADD COLUMN IF NOT EXISTS trx_id TEXT;
+    -- কাস্টমারের জমা অনুরোধ (v1.3.5): কাস্টমার অনুরোধ পাঠায়,
+    -- দোকানদার অনুমোদন করলেই জমা এন্ট্রি তৈরি হয়।
+    CREATE TABLE IF NOT EXISTS joma_requests (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      customer_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      shop_id UUID NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+      amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+      method TEXT NOT NULL DEFAULT 'cash',
+      trx_id TEXT,
+      proof_image TEXT,
+      note TEXT DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+      ledger_entry_id UUID REFERENCES ledger(id) ON DELETE SET NULL,
+      created_at TIMESTAMPTZ DEFAULT now(),
+      decided_at TIMESTAMPTZ,
+      decided_by UUID REFERENCES users(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_joma_requests_shop ON joma_requests(shop_id, status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_joma_requests_customer ON joma_requests(customer_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_users_shop ON users(shop_id);
   `);
+  // role CHECK-এ 'employee' যোগ (কর্মচারী) — পুরনো constraint-এর
+  // নাম যাই হোক, role নিয়ে থাকা CHECK খুঁজে বদলে দাও। ইতিমধ্যে
+  // 'employee' থাকলে কিছু করো না (idempotent)।
+  const { rows: roleChecks } = await pool.query(
+    `SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint
+     WHERE conrelid = 'users'::regclass AND contype = 'c'`);
+  const roleCon = roleChecks.filter(r => /role/.test(r.def));
+  if (!roleCon.some(r => r.def.includes('employee'))) {
+    for (const r of roleCon) {
+      await pool.query(`ALTER TABLE users DROP CONSTRAINT "${r.conname}"`);
+    }
+    await pool.query(
+      `ALTER TABLE users ADD CONSTRAINT users_role_check
+       CHECK (role IN ('root','shopkeeper','customer','employee'))`);
+  }
   // দোকান কোড: যেসব দোকানদারের কোড নেই, তাদের র‍্যান্ডম ইউনিক
   // কোড দিয়ে দাও (পুরনো দোকানদাররাও কোড পাবে — কারো বাঁধন বদলাবে না)।
   const { rows: noCode } = await pool.query(
@@ -140,6 +198,32 @@ async function initDb() {
   // খোলার দিন থেকেই টানা ব্যবহার ধরা হয়।
   await pool.query(
     `UPDATE users SET usage_streak_start = created_at WHERE usage_streak_start IS NULL`);
+  // একাধিক দোকানের মাইগ্রেশন (idempotent): যেসব দোকানদারের এখনো
+  // কোনো shop রো নেই, তাদের বর্তমান দোকান (নাম/ঠিকানা/কোড/
+  // ভেরিফাইড ব্যাজ/streak) দিয়ে প্রথম দোকান তৈরি হয়। বিদ্যমান
+  // কোড (যেমন HG-3432) হুবহু থাকে — কাস্টমার রেজিস্ট্রেশনে আগের
+  // মতোই কাজ করে। ব্যাজ শুধু প্রথম দোকানেই যায়।
+  await pool.query(
+    `INSERT INTO shops(owner_id, name, address, code, is_verified,
+       verified_at, verified_source, usage_streak_start, created_at)
+     SELECT u.id, COALESCE(u.shop_name, u.name), u.shop_address, u.shop_code,
+       u.is_verified, u.verified_at, u.verified_source,
+       COALESCE(u.usage_streak_start, u.created_at), u.created_at
+     FROM users u
+     WHERE u.role='shopkeeper' AND u.shop_code IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM shops s WHERE s.owner_id = u.id)`);
+  // পুরনো কাস্টমাররা মালিকের প্রথম দোকানে যাবে (হিসাব একটাও বদলাবে না)।
+  await pool.query(
+    `UPDATE users c SET shop_id = (
+       SELECT s.id FROM shops s WHERE s.owner_id = c.shopkeeper_id
+       ORDER BY s.created_at, s.id LIMIT 1)
+     WHERE c.role='customer' AND c.shop_id IS NULL AND c.shopkeeper_id IS NOT NULL`);
+  // পুরনো খরচও প্রথম দোকানে।
+  await pool.query(
+    `UPDATE expenses e SET shop_id = (
+       SELECT s.id FROM shops s WHERE s.owner_id = e.shopkeeper_id
+       ORDER BY s.created_at, s.id LIMIT 1)
+     WHERE e.shop_id IS NULL AND e.shopkeeper_id IS NOT NULL`);
 }
 
 // ---------- দোকান কোড ----------
@@ -153,47 +237,145 @@ const normalizeShopCode = (v) => {
 const randomShopCode = () =>
   'HG-' + String(Math.floor(1000 + Math.random() * 9000));
 // ইউনিক কোড না পাওয়া পর্যন্ত আবার বানাও (সংঘর্ষ হলে)।
+// কোড users.shop_code (পুরনো আয়না) আর shops.code — দুই জায়গাতেই
+// ইউনিক থাকতে হবে।
 async function uniqueShopCode() {
   for (let i = 0; i < 20; i++) {
     const code = randomShopCode();
-    const { rows } = await pool.query('SELECT 1 FROM users WHERE shop_code=$1', [code]);
+    const { rows } = await pool.query(
+      `SELECT 1 FROM users WHERE shop_code=$1
+       UNION ALL SELECT 1 FROM shops WHERE code=$1`, [code]);
     if (!rows.length) return code;
   }
   throw new Error('দোকান কোড বানানো যায়নি — আবার চেষ্টা করুন');
 }
 
-// একজন ইউজারের পুরো রো — কাস্টমারের ক্ষেত্রে তার দোকানের কোডসহ
-// (sk_shop_code)। userJson-এ shop_code এখান থেকেই আসে।
-async function loadUser(id) {
+// ---------- দোকান (একাধিক দোকান/ব্রাঞ্চ/ব্যবসা) ----------
+// প্রতিটা দোকানের হিসাব, কোড, ভেরিফাইড ব্যাজ সম্পূর্ণ আলাদা।
+// users.shop_name/shop_address/shop_code/is_verified হলো প্রথম
+// দোকানের আয়না (mirror) — পুরনো অ্যাপ আর প্যানেল আগের মতোই
+// ওগুলো পড়ে; আসল তথ্য shops টেবিলে।
+async function firstShopOf(ownerId) {
   const { rows } = await pool.query(
-    `SELECT u.*, s.shop_code AS sk_shop_code FROM users u
-     LEFT JOIN users s ON s.id = u.shopkeeper_id WHERE u.id=$1`, [id]);
+    `SELECT * FROM shops WHERE owner_id=$1 ORDER BY created_at, id LIMIT 1`,
+    [ownerId]);
   return rows[0] || null;
 }
 
-// অটো ভেরিফাই — টানা ব্যবহারের নিয়ম: দোকানদার টানা ১৮০ দিন
-// (৬ মাস) ব্যবহার করলে ব্যাজ পায় (নীল টিক)। ৩০ দিনের বেশি লগইন
-// না করলে streak ভেঙে যায় (usage_streak_start আবার শুরু হয় —
-// লগইনে আর auth middleware-এ last_active_at আপডেটের সময়)।
-// ব্যাজ একবার পেলে পার্মানেন্ট — অটো চেক আর কিছু করে না; শুধু
-// মালিক ম্যানুয়ালি তুলতে পারে। মালিক ব্যাজ তুলে নিলে
-// (source='revoked') অটো আর দেয় না — মালিকের সিদ্ধান্তই চূড়ান্ত।
-// লগইন ও মালিকের users লোডে ডাকা হয়।
-async function maybeAutoVerify(user) {
-  if (!user || user.role !== 'shopkeeper' || user.is_verified) return user;
-  if (user.verified_source === 'revoked' || user.is_blocked) return user;
+async function shopById(shopId) {
+  if (!shopId) return null;
+  const { rows } = await pool.query('SELECT * FROM shops WHERE id=$1', [shopId]);
+  return rows[0] || null;
+}
+
+// দোকান কোড দিয়ে দোকান — কাস্টমার/কর্মচারী রেজিস্ট্রেশনে লাগে।
+// shops-এ না পেলে পুরনো users.shop_code দিয়ে মালিকের প্রথম দোকান
+// (মাইগ্রেশনের আগের কোডও যেন কাজ করে)।
+async function shopByCode(code) {
+  const { rows } = await pool.query('SELECT * FROM shops WHERE code=$1', [code]);
+  if (rows.length) return rows[0];
+  const { rows: owners } = await pool.query(
+    `SELECT id FROM users WHERE shop_code=$1 AND role='shopkeeper'`, [code]);
+  if (!owners.length) return null;
+  return firstShopOf(owners[0].id);
+}
+
+// দোকানদারের চলতি দোকান ঠিক করা: shop_id দিলে সেটা তার নিজের
+// দোকান কি না যাচাই হয়; না দিলে প্রথম দোকান (পুরনো অ্যাপ দোকান
+// বেছে পাঠায় না — তখন প্রথম দোকানই ধরা হয়, পুরনো অ্যাপ ভাঙে না)।
+// ভুল/অন্যের shop_id দিলে null ফেরত (কলার 403/400 দেবে)।
+async function resolveOwnerShop(ownerId, shopIdParam) {
+  if (shopIdParam) {
+    const shop = await shopById(String(shopIdParam));
+    if (!shop || shop.owner_id !== ownerId) return null;
+    return shop;
+  }
+  return firstShopOf(ownerId);
+}
+
+// প্রথম দোকানের তথ্য users-এর আয়না কলামে মিলিয়ে রাখো —
+// পুরনো অ্যাপ/প্যানেল যেন আগের মতোই সঠিক নাম/কোড/ব্যাজ দেখে।
+async function syncShopMirror(shop) {
+  if (!shop) return;
+  const first = await firstShopOf(shop.owner_id);
+  if (!first || first.id !== shop.id) return;
+  await pool.query(
+    `UPDATE users SET shop_name=$1, shop_address=$2, shop_code=$3,
+       is_verified=$4, verified_at=$5, verified_source=$6
+     WHERE id=$7`,
+    [shop.name, shop.address, shop.code, shop.is_verified,
+     shop.verified_at, shop.verified_source, shop.owner_id]);
+}
+
+async function createShop(ownerId, { name, address = null }) {
+  const code = await uniqueShopCode();
   const { rows } = await pool.query(
-    `UPDATE users SET is_verified=true, verified_at=now(), verified_source='auto'
-     WHERE id=$1 AND role='shopkeeper' AND NOT is_blocked
+    `INSERT INTO shops(owner_id, name, address, code)
+     VALUES($1,$2,$3,$4) RETURNING *`,
+    [ownerId, name, address, code]);
+  return rows[0];
+}
+
+const shopJson = (s) => ({
+  id: s.id, owner_id: s.owner_id, name: s.name,
+  address: s.address || null, code: s.code,
+  is_verified: !!s.is_verified,
+  verified_at: s.verified_at instanceof Date ? s.verified_at.toISOString() : (s.verified_at || null),
+  usage_streak_start: s.usage_streak_start instanceof Date ? s.usage_streak_start.toISOString() : (s.usage_streak_start || null),
+  created_at: s.created_at instanceof Date ? s.created_at.toISOString() : (s.created_at || null),
+  ...(s.owner_name !== undefined ? { owner_name: s.owner_name } : {}),
+  ...(s.owner_phone !== undefined ? { owner_phone: s.owner_phone } : {}),
+  ...(s.customers !== undefined ? { customers: s.customers } : {}),
+  ...(s.employees !== undefined ? { employees: s.employees } : {}),
+  ...(s.total_baki !== undefined ? { total_baki: Number(s.total_baki) } : {}),
+  ...(s.total_joma !== undefined ? { total_joma: Number(s.total_joma) } : {}),
+});
+
+// একজন ইউজারের পুরো রো — কাস্টমার/কর্মচারীর ক্ষেত্রে তার দোকানের
+// কোডসহ (sk_shop_code)। userJson-এ shop_code এখান থেকেই আসে।
+async function loadUser(id) {
+  const { rows } = await pool.query(
+    `SELECT u.*, COALESCE(sh.code, s.shop_code) AS sk_shop_code FROM users u
+     LEFT JOIN users s ON s.id = u.shopkeeper_id
+     LEFT JOIN shops sh ON sh.id = u.shop_id WHERE u.id=$1`, [id]);
+  return rows[0] || null;
+}
+
+// অটো ভেরিফাই — টানা ব্যবহারের নিয়ম, এখন দোকান-ভিত্তিক:
+// প্রতিটা দোকান নিজের streak নিজে গোনে (নতুন দোকান ভেরিফাইড
+// ছাড়াই শুরু হয়, নিজের সময় নিজে গুনবে)। দোকান টানা ১৮০ দিন
+// (৬ মাস) থাকলে ব্যাজ পায় (নীল টিক)। মালিক ৩০ দিনের বেশি লগইন
+// না করলে সব দোকানের streak ভেঙে যায় (লগইনে আর auth
+// middleware-এ last_active_at আপডেটের সময়) — মালিক অ্যাপই
+// ব্যবহার করেননি, কোনো দোকানই ব্যবহৃত হয়নি।
+// ব্যাজ একবার পেলে পার্মানেন্ট — অটো চেক আর কিছু করে না; শুধু
+// মালিক (root) ম্যানুয়ালি তুলতে পারে। ব্যাজ তুলে নিলে
+// (source='revoked') অটো আর দেয় না। এক দোকানের ব্যাজ অন্য
+// দোকানে কোনোভাবেই ছড়ায় না।
+async function maybeAutoVerifyShops(ownerId) {
+  const { rows } = await pool.query(
+    `UPDATE shops SET is_verified=true, verified_at=now(), verified_source='auto'
+     WHERE owner_id=$1 AND NOT is_verified
        AND usage_streak_start IS NOT NULL
        AND usage_streak_start <= now() - interval '180 days'
        AND (verified_source IS NULL OR verified_source <> 'revoked')
-       AND NOT is_verified
-     RETURNING verified_at`, [user.id]);
-  if (rows.length) {
-    user.is_verified = true;
-    user.verified_at = rows[0].verified_at;
-    user.verified_source = 'auto';
+       AND EXISTS (SELECT 1 FROM users u WHERE u.id=$1 AND NOT u.is_blocked)
+     RETURNING *`, [ownerId]);
+  for (const shop of rows) await syncShopMirror(shop);
+  return rows;
+}
+
+// পুরনো ডাকার জায়গার জন্য (লগইন, প্যানেলের users তালিকা) —
+// দোকানদারের সব দোকানে অটো-ভেরিফাই যাচাই, তারপর আয়না থেকে
+// user অবজেক্টের ব্যাজের তথ্য তাজা করা।
+async function maybeAutoVerify(user) {
+  if (!user || user.role !== 'shopkeeper') return user;
+  await maybeAutoVerifyShops(user.id);
+  const first = await firstShopOf(user.id);
+  if (first) {
+    user.is_verified = first.is_verified;
+    user.verified_at = first.verified_at;
+    user.verified_source = first.verified_source;
   }
   return user;
 }
@@ -201,6 +383,11 @@ async function maybeAutoVerify(user) {
 const userJson = (u) => ({
   id: u.id, name: u.name, phone: u.phone, role: u.role,
   shopkeeper_id: u.shopkeeper_id, shop_name: u.shop_name,
+  // কাস্টমার/কর্মচারী কোন দোকানের; দোকানদারের ক্ষেত্রে null
+  // (তার দোকানের তালিকা /api/shops থেকে আসে)।
+  shop_id: u.shop_id || null,
+  // কর্মচারীর অনুমোদন অবস্থা (বাকি রোলে সবসময় true)।
+  is_approved: u.is_approved !== false,
   shop_code: u.shop_code || u.sk_shop_code || null,
   is_verified: !!u.is_verified,
   verified_at: u.verified_at instanceof Date ? u.verified_at.toISOString() : (u.verified_at || null),
@@ -221,10 +408,15 @@ const userJson = (u) => ({
 
 const entryJson = (e) => ({
   id: e.id, customer_id: e.customer_id, customer_name: e.customer_name,
+  // কাস্টমার কোন দোকানের — অ্যাপের ক্যাশ দোকান অনুযায়ী আলাদা রাখতে।
+  shop_id: e.shop_id || null,
   type: e.type, amount: Number(e.amount),
   date: e.date instanceof Date ? e.date.toISOString().slice(0, 10) : e.date,
   note: e.note || '', created_by: e.created_by,
+  // কে এন্ট্রি দিয়েছে (মালিক/কর্মচারী/কাস্টমার) — মালিক দেখতে পায়।
+  created_by_name: e.created_by_name || null,
   payment_method: e.payment_method || null,
+  trx_id: e.trx_id || null,
   has_proof: !!e.proof_image,
 });
 
@@ -234,10 +426,26 @@ const validPaymentMethod = (v) =>
   PAYMENT_METHODS.includes(v) ? v : null;
 
 const expenseJson = (e) => ({
-  id: e.id, shopkeeper_id: e.shopkeeper_id, amount: Number(e.amount),
+  id: e.id, shopkeeper_id: e.shopkeeper_id, shop_id: e.shop_id || null,
+  amount: Number(e.amount),
   note: e.note || '', category: e.category || '',
   date: e.date instanceof Date ? e.date.toISOString().slice(0, 10) : e.date,
   created_at: e.created_at instanceof Date ? e.created_at.toISOString() : e.created_at,
+});
+
+// কাস্টমারের জমা অনুরোধ — কাস্টমার নিজের অবস্থা দেখে, দোকানদার
+// অপেক্ষমাণ তালিকা দেখে অনুমোদন/বাতিল করে।
+const jomaRequestJson = (r) => ({
+  id: r.id, customer_id: r.customer_id,
+  customer_name: r.customer_name || null,
+  customer_phone: r.customer_phone || null,
+  shop_id: r.shop_id, shop_name: r.shop_name || null,
+  amount: Number(r.amount), method: r.method || 'cash',
+  trx_id: r.trx_id || null, note: r.note || '',
+  status: r.status, has_proof: !!r.proof_image,
+  ledger_entry_id: r.ledger_entry_id || null,
+  created_at: r.created_at instanceof Date ? r.created_at.toISOString() : (r.created_at || null),
+  decided_at: r.decided_at instanceof Date ? r.decided_at.toISOString() : (r.decided_at || null),
 });
 
 // ---------- Auth ----------
@@ -256,12 +464,31 @@ async function auth(req, res, next) {
   }
   try {
     const { rows } = await pool.query(
-      'SELECT id, role, is_blocked FROM users WHERE id=$1', [payload.id]);
+      `SELECT id, phone, role, is_blocked, is_approved, shop_id,
+              shopkeeper_id, last_active_at FROM users WHERE id=$1`,
+      [payload.id]);
     if (!rows.length) return res.status(401).json({ error: 'ব্যবহারকারী পাওয়া যায়নি' });
-    if (rows[0].is_blocked) return res.status(403).json({ error: 'অ্যাকাউন্ট বন্ধ আছে' });
-    req.user = payload;
+    const dbUser = rows[0];
+    if (dbUser.is_blocked) return res.status(403).json({ error: 'অ্যাকাউন্ট বন্ধ আছে' });
+    // কর্মচারী অনুমোদন না পেলে কোনো ডাটাই পাবে না।
+    if (dbUser.role === 'employee' && !dbUser.is_approved) {
+      return res.status(403).json({
+        error: 'দোকানদার এখনো অনুমোদন দেননি — অনুমোদন পেলে লগইন করতে পারবেন',
+      });
+    }
+    // role/দোকান টোকেন থেকে নয়, DB থেকে — অনুমোদন/বন্ধ/দোকান বদল
+    // সাথে সাথে কার্যকর হয়, পুরনো টোকেন দিয়েও ফাঁকি দেওয়া যায় না।
+    req.user = {
+      id: dbUser.id, phone: dbUser.phone, role: dbUser.role,
+      shop_id: dbUser.shop_id, shopkeeper_id: dbUser.shopkeeper_id,
+    };
     // টানা ব্যবহারের streak: ৩০ দিনের বেশি না এলে streak ভেঙে যায় —
-    // তখন থেকে আবার গোনা শুরু (usage_streak_start = এখন)।
+    // তখন থেকে আবার গোনা শুরু। দোকানদারের ক্ষেত্রে তার সব দোকানের
+    // streak-ও আবার শুরু হয় (মালিক অ্যাপই ব্যবহার করেননি)।
+    const lastActive = dbUser.last_active_at
+      ? new Date(dbUser.last_active_at).getTime() : null;
+    const streakBroken = lastActive === null ||
+      lastActive < Date.now() - 30 * 24 * 60 * 60 * 1000;
     pool.query(
       `UPDATE users SET last_active_at = now(),
          usage_streak_start = CASE
@@ -269,7 +496,13 @@ async function auth(req, res, next) {
            THEN now() ELSE usage_streak_start END
        WHERE id=$1
        AND (last_active_at IS NULL OR last_active_at < now() - interval '5 minutes')`,
-      [payload.id]).catch(() => {});
+      [payload.id]).then(() => {
+        if (streakBroken && dbUser.role === 'shopkeeper') {
+          return pool.query(
+            'UPDATE shops SET usage_streak_start=now() WHERE owner_id=$1',
+            [payload.id]);
+        }
+      }).catch(() => {});
     next();
   } catch (e) {
     return res.status(500).json({ error: 'সার্ভার ত্রুটি' });
@@ -282,9 +515,18 @@ function requireRole(...roles) {
 }
 
 // কাস্টমারটি কি এই ব্যবহারকারীর দেখার অধিকারে পড়ে?
+// দোকানদার: নিজের সব দোকানের কাস্টমার। কর্মচারী: শুধু নিজের
+// দোকানের কাস্টমার। কাস্টমার: শুধু নিজে।
 async function customerVisibleTo(user, customerId) {
   if (user.role === 'root') return true;
   if (user.role === 'customer') return user.id === customerId;
+  if (user.role === 'employee') {
+    if (!user.shop_id) return false;
+    const { rows } = await pool.query(
+      'SELECT 1 FROM users WHERE id=$1 AND role=$2 AND shop_id=$3',
+      [customerId, 'customer', user.shop_id]);
+    return rows.length > 0;
+  }
   const { rows } = await pool.query(
     'SELECT 1 FROM users WHERE id=$1 AND role=$2 AND shopkeeper_id=$3',
     [customerId, 'customer', user.id]);
@@ -369,15 +611,25 @@ app.post('/api/auth/login', async (req, res) => {
   const { phone, pin } = req.body || {};
   if (!phone || !pin) return res.status(400).json({ error: 'মোবাইল নম্বর ও পিন দিন' });
   const { rows } = await pool.query(
-    `SELECT u.*, s.shop_code AS sk_shop_code FROM users u
-     LEFT JOIN users s ON s.id = u.shopkeeper_id WHERE u.phone=$1`, [String(phone).trim()]);
+    `SELECT u.*, COALESCE(sh.code, s.shop_code) AS sk_shop_code FROM users u
+     LEFT JOIN users s ON s.id = u.shopkeeper_id
+     LEFT JOIN shops sh ON sh.id = u.shop_id WHERE u.phone=$1`, [String(phone).trim()]);
   if (!rows.length) return res.status(401).json({ error: 'মোবাইল নম্বর বা পিন ভুল' });
   const ok = await bcrypt.compare(String(pin), rows[0].pin_hash);
   if (!ok) return res.status(401).json({ error: 'মোবাইল নম্বর বা পিন ভুল' });
   const user = rows[0];
   if (user.is_blocked) return res.status(403).json({ error: 'অ্যাকাউন্ট বন্ধ আছে' });
+  // কর্মচারী অনুমোদন না পেলে লগইন হবে না — পরিষ্কার বার্তা।
+  if (user.role === 'employee' && !user.is_approved) {
+    return res.status(403).json({
+      error: 'দোকানদার এখনো অনুমোদন দেননি — অনুমোদন পেলে লগইন করতে পারবেন',
+    });
+  }
   // লগইন নিজেই সক্রিয়তা — last_active_at এখন করো; ৩০ দিনের বেশি
-  // না এলে streak ভেঙে যায়, তখন থেকে আবার গোনা শুরু।
+  // না এলে streak ভেঙে যায়, তখন থেকে আবার গোনা শুরু (দোকানদারের
+  // সব দোকানের streak-ও)।
+  const streakBroken = !user.last_active_at ||
+    new Date(user.last_active_at).getTime() < Date.now() - 30 * 24 * 60 * 60 * 1000;
   const streak = await pool.query(
     `UPDATE users SET last_active_at=now(),
        usage_streak_start = CASE
@@ -385,6 +637,10 @@ app.post('/api/auth/login', async (req, res) => {
          THEN now() ELSE usage_streak_start END
      WHERE id=$1 RETURNING usage_streak_start`,
     [user.id]);
+  if (streakBroken && user.role === 'shopkeeper') {
+    await pool.query(
+      'UPDATE shops SET usage_streak_start=now() WHERE owner_id=$1', [user.id]);
+  }
   user.last_active_at = new Date();
   user.usage_streak_start = streak.rows[0]?.usage_streak_start || user.usage_streak_start;
   await maybeAutoVerify(user);
@@ -401,50 +657,80 @@ app.post('/api/auth/login', async (req, res) => {
 });
 
 // ---------- নিজে নিজে অ্যাকাউন্ট (পাবলিক নিবন্ধন) ----------
-// দোকানদার ও কাস্টমার অ্যাপ থেকেই নিজের অ্যাকাউন্ট খুলতে পারে।
-// কাস্টমার দোকান কোড (HG-XXXX) দিয়ে দোকানে যুক্ত হয় — কোনো
-// পাবলিক দোকান-তালিকা নেই, তাই কেউ দোকানগুলো দেখতে পায় না।
+// দোকানদার, কাস্টমার আর কর্মচারী অ্যাপ থেকেই নিজের অ্যাকাউন্ট
+// খুলতে পারে। কাস্টমার/কর্মচারী দোকান কোড (HG-XXXX) দিয়ে সেই
+// দোকানে যুক্ত হয় — কোনো পাবলিক দোকান-তালিকা নেই, তাই কেউ
+// দোকানগুলো দেখতে পায় না। কর্মচারীর অ্যাকাউন্ট দোকানদার
+// অনুমোদন না দিলে সক্রিয় হয় না (লগইন/ডাটা পায় না)।
+// দোকানদার রেজিস্টার করলেই তার প্রথম দোকান অটো তৈরি হয়।
 app.post('/api/auth/register', async (req, res) => {
   const { name, phone, pin, role, shop_name, shop_code } = req.body || {};
   if (!name || !phone || !pin) return res.status(400).json({ error: 'নাম, মোবাইল নম্বর ও পিন দিন' });
   const phoneStr = String(phone).trim();
   if (!/^01[3-9]\d{8}$/.test(phoneStr)) return res.status(400).json({ error: 'সঠিক ১১ সংখ্যার মোবাইল নম্বর দিন' });
   if (!/^\d{4}$/.test(String(pin))) return res.status(400).json({ error: '৪ সংখ্যার পিন দিন' });
-  if (!['shopkeeper', 'customer'].includes(role)) return res.status(400).json({ error: 'দোকানদার বা কাস্টমার বেছে নিন' });
-  let shopId = null;
+  if (!['shopkeeper', 'customer', 'employee'].includes(role)) return res.status(400).json({ error: 'দোকানদার, কাস্টমার বা কর্মচারী বেছে নিন' });
+  let shop = null; // কাস্টমার/কর্মচারী যে দোকানে যুক্ত হবে
   let shopName = null;
-  let shopCode = null;
   if (role === 'shopkeeper') {
     if (!shop_name || !String(shop_name).trim()) return res.status(400).json({ error: 'দোকানের নাম দিন' });
     shopName = String(shop_name).trim();
-    shopCode = await uniqueShopCode();
   } else {
     if (!shop_code || !String(shop_code).trim()) return res.status(400).json({ error: 'দোকান কোড দিন' });
     const code = normalizeShopCode(shop_code);
     if (!code) return res.status(400).json({ error: 'দোকান কোডটি সঠিক নয় — দোকানদারের কাছ থেকে সঠিক কোড নিয়ে আবার চেষ্টা করুন' });
-    const { rows } = await pool.query(
-      `SELECT id FROM users WHERE shop_code=$1 AND role='shopkeeper'`, [code]);
-    if (!rows.length) return res.status(400).json({ error: 'দোকান কোডটি সঠিক নয় — দোকানদারের কাছ থেকে সঠিক কোড নিয়ে আবার চেষ্টা করুন' });
-    shopId = rows[0].id;
+    shop = await shopByCode(code);
+    if (!shop) return res.status(400).json({ error: 'দোকান কোডটি সঠিক নয় — দোকানদারের কাছ থেকে সঠিক কোড নিয়ে আবার চেষ্টা করুন' });
   }
+  const client = await pool.connect();
   try {
     const hash = await bcrypt.hash(String(pin), 10);
-    const { rows } = await pool.query(
-      `INSERT INTO users(name,phone,pin_hash,role,shopkeeper_id,shop_name,shop_code)
-       VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-      [String(name).trim(), phoneStr, hash, role, shopId, shopName, shopCode]);
-    const user = await loadUser(rows[0].id);
+    await client.query('BEGIN');
+    let userId;
+    if (role === 'shopkeeper') {
+      const shopCode = await uniqueShopCode();
+      const { rows } = await client.query(
+        `INSERT INTO users(name,phone,pin_hash,role,shopkeeper_id,shop_name,shop_code)
+         VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+        [String(name).trim(), phoneStr, hash, role, null, shopName, shopCode]);
+      userId = rows[0].id;
+      // প্রথম দোকান — কোড users-এর আয়নার সাথেই মিলিয়ে।
+      await client.query(
+        `INSERT INTO shops(owner_id, name, code) VALUES($1,$2,$3)`,
+        [userId, shopName, shopCode]);
+    } else {
+      const { rows } = await client.query(
+        `INSERT INTO users(name,phone,pin_hash,role,shopkeeper_id,shop_id,is_approved)
+         VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+        [String(name).trim(), phoneStr, hash, role, shop.owner_id, shop.id,
+         role !== 'employee']);
+      userId = rows[0].id;
+    }
+    await client.query('COMMIT');
+    const user = await loadUser(userId);
     const appVersion = String(req.body?.app_version || '').trim().slice(0, 20) || null;
     if (appVersion) {
       pool.query('UPDATE users SET app_version=$1 WHERE id=$2', [appVersion, user.id]).catch(() => {});
+    }
+    // কর্মচারী অনুমোদনের অপেক্ষায় — টোকেন দেওয়া হয় না, লগইনও
+    // হবে না যতক্ষণ দোকানদার অনুমোদন না দেন।
+    if (role === 'employee') {
+      return res.status(201).json({
+        pending_approval: true,
+        message: 'অ্যাকাউন্ট তৈরি হয়েছে — দোকানদার অনুমোদন দিলে লগইন করতে পারবেন',
+        user: userJson(user),
+      });
     }
     pool.query('INSERT INTO login_logs(user_id, app_version) VALUES($1,$2)',
       [user.id, appVersion]).catch(() => {});
     const token = jwt.sign({ id: user.id, phone: user.phone, role: user.role }, JWT_SECRET, { expiresIn: '30d' });
     res.status(201).json({ token, user: userJson(user) });
   } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
     if (e.code === '23505') return res.status(409).json({ error: 'এই মোবাইল নম্বরে অ্যাকাউন্ট আছে — লগইন করুন' });
     throw e;
+  } finally {
+    client.release();
   }
 });
 
@@ -454,14 +740,33 @@ app.get('/api/me', auth, async (req, res) => {
   res.json({ user: userJson(user) });
 });
 
-// কাস্টমারের নিজের দোকানের তথ্য (PDF হেডারের জন্য) —
-// কোনো তালিকা নয়, শুধু নিজের দোকানটাই আসে।
+// নিজের দোকানের তথ্য (PDF হেডার + দোকানের অবস্থার জন্য) —
+// কোনো তালিকা নয়, শুধু নিজের দোকানটাই আসে। কাস্টমার/কর্মচারী:
+// যে দোকানে বাঁধা সেইটা। দোকানদার: shop_id দিলে সেই দোকান,
+// না দিলে প্রথম দোকান (পুরনো অ্যাপ)। ভেরিফাইড অবস্থা দোকান-ভিত্তিক।
 app.get('/api/my-shop', auth, async (req, res) => {
-  const { rows } = await pool.query(
-    `SELECT s.id, s.name, s.phone, s.shop_name, s.shop_address, s.is_verified
-     FROM users u LEFT JOIN users s ON s.id = u.shopkeeper_id WHERE u.id=$1`, [req.user.id]);
-  if (!rows.length || !rows[0].id) return res.json({ shop: null });
-  res.json({ shop: rows[0] });
+  let shop = null;
+  if (req.user.role === 'shopkeeper') {
+    shop = await resolveOwnerShop(req.user.id, req.query.shop_id);
+    if (!shop && req.query.shop_id) {
+      return res.status(403).json({ error: 'এই দোকান আপনার নয়' });
+    }
+  } else if (req.user.shop_id) {
+    shop = await shopById(req.user.shop_id);
+  }
+  if (!shop) return res.json({ shop: null });
+  const { rows: owners } = await pool.query(
+    'SELECT name, phone FROM users WHERE id=$1', [shop.owner_id]);
+  const owner = owners[0] || {};
+  res.json({
+    shop: {
+      id: shop.id, shop_id: shop.id,
+      name: owner.name || shop.name, phone: owner.phone || null,
+      shop_name: shop.name, shop_address: shop.address || null,
+      code: shop.code, is_verified: !!shop.is_verified,
+      verified_at: shop.verified_at ? shop.verified_at.toISOString() : null,
+    },
+  });
 });
 
 // ---------- পিন বদলানো / প্রোফাইল বদলানো ----------
@@ -481,30 +786,38 @@ app.put('/api/auth/pin', auth, async (req, res) => {
 });
 
 // নিজের নাম / দোকানের নাম / দোকানের ঠিকানা / নিজের ঠিকানা বদলানো।
-// দোকানদার শুধু নিজের দোকানের তথ্য বদলাতে পারে; কাস্টমার শুধু
-// নিজের নাম আর ঠিকানা বদলাতে পারে (দোকানের ফিল্ড দিলে উপেক্ষা করা হয়)।
+// দোকানদারের দোকানের নাম/ঠিকানা এখন দোকান-ভিত্তিক: বডিতে shop_id
+// দিলে সেই দোকান, না দিলে প্রথম দোকান (পুরনো অ্যাপ)। কাস্টমার/
+// কর্মচারী শুধু নিজের নাম আর ঠিকানা বদলাতে পারে (দোকানের ফিল্ড
+// দিলে উপেক্ষা করা হয়)।
 app.put('/api/auth/profile', auth, async (req, res) => {
-  const { name, shop_name, shop_address, address } = req.body || {};
+  const { name, shop_name, shop_address, address, shop_id } = req.body || {};
   const { rows } = await pool.query('SELECT * FROM users WHERE id=$1', [req.user.id]);
   if (!rows.length) return res.status(404).json({ error: 'ব্যবহারকারী পাওয়া যায়নি' });
   const cur = rows[0];
   let newName = cur.name;
-  let newShopName = cur.shop_name;
-  let newShopAddress = cur.shop_address;
   let newAddress = cur.address;
   if (name !== undefined) {
     if (!String(name).trim()) return res.status(400).json({ error: 'নাম খালি রাখা যাবে না' });
     newName = String(name).trim();
   }
-  if (cur.role === 'shopkeeper') {
-    if (shop_name !== undefined) newShopName = String(shop_name).trim() || null;
-    if (shop_address !== undefined) newShopAddress = String(shop_address).trim() || null;
-  }
   if (address !== undefined) newAddress = String(address).trim() || null;
-  const { rows: upd } = await pool.query(
-    `UPDATE users SET name=$1, shop_name=$2, shop_address=$3, address=$4 WHERE id=$5 RETURNING id`,
-    [newName, newShopName, newShopAddress, newAddress, req.user.id]);
-  res.json({ user: userJson(await loadUser(upd[0].id)) });
+  await pool.query(
+    `UPDATE users SET name=$1, address=$2 WHERE id=$3`,
+    [newName, newAddress, req.user.id]);
+  if (cur.role === 'shopkeeper' &&
+      (shop_name !== undefined || shop_address !== undefined)) {
+    const shop = await resolveOwnerShop(req.user.id, shop_id);
+    if (!shop) return res.status(403).json({ error: 'এই দোকান আপনার নয়' });
+    const upd = await pool.query(
+      `UPDATE shops SET name=COALESCE($1,name), address=CASE WHEN $3 THEN $2 ELSE address END
+       WHERE id=$4 RETURNING *`,
+      [shop_name !== undefined ? (String(shop_name).trim() || shop.name) : null,
+       shop_address !== undefined ? (String(shop_address).trim() || null) : null,
+       shop_address !== undefined, shop.id]);
+    await syncShopMirror(upd.rows[0]);
+  }
+  res.json({ user: userJson(await loadUser(req.user.id)) });
 });
 
 // ---------- প্রোফাইল ছবি ----------
@@ -564,16 +877,22 @@ app.delete('/api/auth/photo', auth, async (req, res) => {
 });
 
 // ছবি দেখার অধিকার: শুধু নিজে, নিজের দোকানের দোকানদার (কাস্টমারের
-// ছবি) বা নিজের দোকানদার (কাস্টমার দোকানদারের ছবি দেখে), আর root।
+// ছবি), নিজের দোকানদার (কাস্টমার দোকানদারের ছবি দেখে), নিজের
+// দোকানের কর্মচারী (কাস্টমারের ছবি) বা কর্মচারীর মালিক, আর root।
 async function photoVisibleTo(user, target) {
   if (user.role === 'root') return true;
   if (user.id === target.id) return true;
   if (target.role === 'customer') return customerVisibleTo(user, target.id);
-  if (target.role === 'shopkeeper' && user.role === 'customer') {
+  if (target.role === 'shopkeeper' &&
+      (user.role === 'customer' || user.role === 'employee')) {
     const { rows } = await pool.query(
       'SELECT 1 FROM users WHERE id=$1 AND shopkeeper_id=$2',
       [user.id, target.id]);
     return rows.length > 0;
+  }
+  // দোকানদার নিজের কর্মচারীর ছবি দেখতে পারে।
+  if (target.role === 'employee' && user.role === 'shopkeeper') {
+    return target.shopkeeper_id === user.id;
   }
   return false;
 }
@@ -614,18 +933,39 @@ app.post('/api/auth/google-status', auth, async (req, res) => {
 });
 
 // ---------- Users ----------
-// কাস্টমারের ক্ষেত্রে তার দোকানের কোডসহ (sk_shop_code)।
+// কাস্টমার/কর্মচারীর ক্ষেত্রে তার দোকানের কোডসহ (sk_shop_code)।
 const usersWithShopCode = `
-  SELECT u.*, s.shop_code AS sk_shop_code FROM users u
-  LEFT JOIN users s ON s.id = u.shopkeeper_id`;
+  SELECT u.*, COALESCE(sh.code, s.shop_code) AS sk_shop_code FROM users u
+  LEFT JOIN users s ON s.id = u.shopkeeper_id
+  LEFT JOIN shops sh ON sh.id = u.shop_id`;
+
+// দোকানদারের চলতি দোকান (query shop_id, না দিলে প্রথম দোকান)।
+// ভুল/অন্যের shop_id হলে {error} — কলার 403 দেবে।
+async function ownerShopFromQuery(req) {
+  const shop = await resolveOwnerShop(req.user.id, req.query.shop_id);
+  if (!shop && req.query.shop_id) return { error: 'এই দোকান আপনার নয়' };
+  return { shop };
+}
 
 app.get('/api/users', auth, async (req, res) => {
   let rows;
   if (req.user.role === 'root') {
     rows = (await pool.query(`${usersWithShopCode} ORDER BY u.role, u.name`)).rows;
   } else if (req.user.role === 'shopkeeper') {
+    // চলতি দোকানের কাস্টমার + নিজে (পুরনো অ্যাপ: প্রথম দোকান)।
+    const { shop, error } = await ownerShopFromQuery(req);
+    if (error) return res.status(403).json({ error });
+    rows = shop
+      ? (await pool.query(
+          `${usersWithShopCode} WHERE u.id=$1 OR (u.role='customer' AND u.shop_id=$2)
+           ORDER BY u.role, u.name`, [req.user.id, shop.id])).rows
+      : (await pool.query(
+          `${usersWithShopCode} WHERE u.id=$1 ORDER BY u.role, u.name`, [req.user.id])).rows;
+  } else if (req.user.role === 'employee') {
+    // নিজে + নিজের দোকানের কাস্টমার (অফলাইন ক্যাশের জন্য)।
     rows = (await pool.query(
-      `${usersWithShopCode} WHERE u.id=$1 OR u.shopkeeper_id=$1 ORDER BY u.role, u.name`, [req.user.id])).rows;
+      `${usersWithShopCode} WHERE u.id=$1 OR (u.role='customer' AND u.shop_id=$2)
+       ORDER BY u.role, u.name`, [req.user.id, req.user.shop_id])).rows;
   } else {
     rows = (await pool.query(`${usersWithShopCode} WHERE u.id=$1`, [req.user.id])).rows;
   }
@@ -637,8 +977,17 @@ app.get('/api/customers', auth, async (req, res) => {
   if (req.user.role === 'root') {
     rows = (await pool.query(`${usersWithShopCode} WHERE u.role='customer' ORDER BY u.name`)).rows;
   } else if (req.user.role === 'shopkeeper') {
+    const { shop, error } = await ownerShopFromQuery(req);
+    if (error) return res.status(403).json({ error });
+    rows = shop
+      ? (await pool.query(
+          `${usersWithShopCode} WHERE u.role='customer' AND u.shop_id=$1 ORDER BY u.name`,
+          [shop.id])).rows
+      : [];
+  } else if (req.user.role === 'employee') {
     rows = (await pool.query(
-      `${usersWithShopCode} WHERE u.role='customer' AND u.shopkeeper_id=$1 ORDER BY u.name`, [req.user.id])).rows;
+      `${usersWithShopCode} WHERE u.role='customer' AND u.shop_id=$1 ORDER BY u.name`,
+      [req.user.shop_id])).rows;
   } else {
     rows = (await pool.query(`${usersWithShopCode} WHERE u.id=$1`, [req.user.id])).rows;
   }
@@ -646,27 +995,66 @@ app.get('/api/customers', auth, async (req, res) => {
 });
 
 app.post('/api/users', auth, requireRole('root', 'shopkeeper'), async (req, res) => {
-  const { name, phone, pin, role, shopkeeper_id, shop_name } = req.body || {};
+  const { name, phone, pin, role, shopkeeper_id, shop_name, shop_id } = req.body || {};
   if (!name || !phone || !pin) return res.status(400).json({ error: 'নাম, মোবাইল নম্বর ও পিন দিন' });
   if (req.user.role === 'shopkeeper' && role !== 'customer') {
     return res.status(403).json({ error: 'দোকানদার শুধু কাস্টমার বানাতে পারেন' });
   }
-  if (!['root', 'shopkeeper', 'customer'].includes(role)) {
+  if (!['root', 'shopkeeper', 'customer', 'employee'].includes(role)) {
     return res.status(400).json({ error: 'ভুল role' });
   }
-  const shopId = role === 'customer'
-    ? (req.user.role === 'shopkeeper' ? req.user.id : (shopkeeper_id || null))
-    : null;
+  // কাস্টমার/কর্মচারী কোন দোকানে যাবে: shop_id দিলে যাচাই করে,
+  // না দিলে মালিকের প্রথম দোকান (পুরনো অ্যাপ)।
+  let ownerId = null;
+  let boundShop = null;
+  if (role === 'customer' || role === 'employee') {
+    ownerId = req.user.role === 'shopkeeper' ? req.user.id : (shopkeeper_id || null);
+    if (shop_id) {
+      boundShop = await shopById(String(shop_id));
+      if (!boundShop) return res.status(400).json({ error: 'দোকান খুঁজে পাওয়া যায়নি' });
+      if (req.user.role === 'shopkeeper' && boundShop.owner_id !== req.user.id) {
+        return res.status(403).json({ error: 'এই দোকান আপনার নয়' });
+      }
+      ownerId = boundShop.owner_id;
+    } else if (ownerId) {
+      boundShop = await firstShopOf(ownerId);
+    }
+  }
+  const client = await pool.connect();
   try {
     const hash = await bcrypt.hash(String(pin), 10);
-    const { rows } = await pool.query(
-      `INSERT INTO users(name,phone,pin_hash,role,shopkeeper_id,shop_name)
-       VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
-      [name, String(phone).trim(), hash, role, shopId, shop_name || null]);
-    res.status(201).json({ user: userJson(await loadUser(rows[0].id)) });
+    await client.query('BEGIN');
+    let newId;
+    if (role === 'shopkeeper') {
+      const shopCode = await uniqueShopCode();
+      const sName = shop_name || name;
+      const { rows } = await client.query(
+        `INSERT INTO users(name,phone,pin_hash,role,shopkeeper_id,shop_name,shop_code)
+         VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+        [name, String(phone).trim(), hash, role, null, sName, shopCode]);
+      newId = rows[0].id;
+      await client.query(
+        `INSERT INTO shops(owner_id, name, code) VALUES($1,$2,$3)`,
+        [newId, sName, shopCode]);
+    } else {
+      const { rows } = await client.query(
+        `INSERT INTO users(name,phone,pin_hash,role,shopkeeper_id,shop_id,shop_name,is_approved)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+        [name, String(phone).trim(), hash, role, ownerId,
+         boundShop ? boundShop.id : null, shop_name || null,
+         // এখানে কর্মচারী বানালে মালিক নিজেই বানাচ্ছেন — অনুমোদিতই থাকবে।
+         // নিজে রেজিস্টার করা কর্মচারীর অনুমোদন লাগে (register রুটে)।
+         true]);
+      newId = rows[0].id;
+    }
+    await client.query('COMMIT');
+    res.status(201).json({ user: userJson(await loadUser(newId)) });
   } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
     if (e.code === '23505') return res.status(409).json({ error: 'এই মোবাইল নম্বরে অ্যাকাউন্ট আছে' });
     throw e;
+  } finally {
+    client.release();
   }
 });
 
@@ -732,36 +1120,51 @@ function saveProofImage(proof) {
   return name;
 }
 
+// লেজার সিলেক্ট — কাস্টমারের নাম, দোকান, আর কে এন্ট্রি দিয়েছে।
+const ledgerSelect = `
+  SELECT l.*, u.name AS customer_name, u.shop_id AS shop_id,
+         cb.name AS created_by_name
+  FROM ledger l JOIN users u ON u.id=l.customer_id
+  LEFT JOIN users cb ON cb.id=l.created_by`;
+
 app.get('/api/ledger', auth, async (req, res) => {
   const customerId = req.query.customer_id;
   let rows;
   if (req.user.role === 'root') {
     rows = customerId
       ? (await pool.query(
-          `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id
-           WHERE l.customer_id=$1 ORDER BY l.date DESC, l.created_at DESC`, [customerId])).rows
+          `${ledgerSelect} WHERE l.customer_id=$1 ORDER BY l.date DESC, l.created_at DESC`, [customerId])).rows
       : (await pool.query(
-          `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id
-           ORDER BY l.date DESC, l.created_at DESC`)).rows;
-  } else if (req.user.role === 'shopkeeper') {
-    if (customerId && !(await customerVisibleTo(req.user, customerId))) {
-      return res.status(403).json({ error: 'এই কাস্টমারের ডাটা দেখার অধিকার নেই' });
+          `${ledgerSelect} ORDER BY l.date DESC, l.created_at DESC`)).rows;
+  } else if (req.user.role === 'shopkeeper' || req.user.role === 'employee') {
+    if (customerId) {
+      if (!(await customerVisibleTo(req.user, customerId))) {
+        return res.status(403).json({ error: 'এই কাস্টমারের ডাটা দেখার অধিকার নেই' });
+      }
+      rows = (await pool.query(
+        `${ledgerSelect} WHERE l.customer_id=$1 ORDER BY l.date DESC`, [customerId])).rows;
+    } else if (req.user.role === 'employee') {
+      // কর্মচারী: শুধু নিজের দোকানের এন্ট্রি।
+      rows = (await pool.query(
+        `${ledgerSelect} WHERE u.shop_id=$1 ORDER BY l.date DESC`,
+        [req.user.shop_id])).rows;
+    } else {
+      // দোকানদার: চলতি দোকানের এন্ট্রি (পুরনো অ্যাপ: প্রথম দোকান)।
+      const { shop, error } = await ownerShopFromQuery(req);
+      if (error) return res.status(403).json({ error });
+      rows = shop
+        ? (await pool.query(
+            `${ledgerSelect} WHERE u.shop_id=$1 ORDER BY l.date DESC`,
+            [shop.id])).rows
+        : [];
     }
-    rows = customerId
-      ? (await pool.query(
-          `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id
-           WHERE l.customer_id=$1 ORDER BY l.date DESC`, [customerId])).rows
-      : (await pool.query(
-          `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id
-           WHERE u.shopkeeper_id=$1 ORDER BY l.date DESC`, [req.user.id])).rows;
   } else {
     // কাস্টমার: অন্যের customer_id চাইলেও 403 — শুধু নিজেরটাই।
     if (customerId && customerId !== req.user.id) {
       return res.status(403).json({ error: 'এই কাস্টমারের ডাটা দেখার অধিকার নেই' });
     }
     rows = (await pool.query(
-      `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id
-       WHERE l.customer_id=$1 ORDER BY l.date DESC`, [req.user.id])).rows;
+      `${ledgerSelect} WHERE l.customer_id=$1 ORDER BY l.date DESC`, [req.user.id])).rows;
   }
   res.json({ entries: rows.map(entryJson) });
 });
@@ -771,8 +1174,14 @@ app.get('/api/ledger/totals', auth, async (req, res) => {
   if (customerId && !(await assertCustomerAccess(req, res, customerId))) return;
   let q, args;
   if (customerId) { q = 'WHERE customer_id=$1'; args = [customerId]; }
-  else if (req.user.role === 'shopkeeper') {
-    q = 'WHERE customer_id IN (SELECT id FROM users WHERE shopkeeper_id=$1)'; args = [req.user.id];
+  else if (req.user.role === 'employee') {
+    q = 'WHERE customer_id IN (SELECT id FROM users WHERE shop_id=$1)';
+    args = [req.user.shop_id];
+  } else if (req.user.role === 'shopkeeper') {
+    const { shop, error } = await ownerShopFromQuery(req);
+    if (error) return res.status(403).json({ error });
+    q = 'WHERE customer_id IN (SELECT id FROM users WHERE shop_id=$1)';
+    args = [shop ? shop.id : null];
   } else { q = ''; args = []; }
   const { rows } = await pool.query(
     `SELECT COALESCE(SUM(CASE WHEN type='baki' THEN amount ELSE 0 END),0) AS total_baki,
@@ -782,7 +1191,7 @@ app.get('/api/ledger/totals', auth, async (req, res) => {
 });
 
 app.post('/api/ledger', auth, async (req, res) => {
-  const { customer_id, type, amount, date, note, payment_method, proof_image } = req.body || {};
+  const { customer_id, type, amount, date, note, payment_method, proof_image, trx_id } = req.body || {};
   if (!(await assertCustomerAccess(req, res, customer_id))) return;
   if (!['baki', 'joma'].includes(type)) return res.status(400).json({ error: 'type বাকি বা জমা হতে হবে' });
   const amt = Number(amount);
@@ -801,12 +1210,12 @@ app.post('/api/ledger', auth, async (req, res) => {
     }
   }
   const { rows } = await pool.query(
-    `INSERT INTO ledger(customer_id,type,amount,date,note,created_by,payment_method,proof_image)
-     VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-    [customer_id, type, amt, date, note || '', req.user.id, validPaymentMethod(payment_method), proofName]);
+    `INSERT INTO ledger(customer_id,type,amount,date,note,created_by,payment_method,proof_image,trx_id)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+    [customer_id, type, amt, date, note || '', req.user.id, validPaymentMethod(payment_method), proofName,
+     type === 'joma' && trx_id ? String(trx_id).trim().slice(0, 64) || null : null]);
   const named = await pool.query(
-    `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id WHERE l.id=$1`,
-    [rows[0].id]);
+    `${ledgerSelect} WHERE l.id=$1`, [rows[0].id]);
   res.status(201).json({ entry: entryJson(named.rows[0]) });
 });
 
@@ -838,8 +1247,12 @@ app.put('/api/ledger/:id', auth, async (req, res) => {
   // কাস্টমার শুধু নিজের দেওয়া এন্ট্রি এডিট করতে পারে; দোকানদারের
   // দেওয়া এন্ট্রি শুধু দোকানদার (বা মালিক) বদলাতে পারে।
   // দোকানদার কাস্টমারের ভুল এন্ট্রিও এডিট করে সঠিক করতে পারে।
+  // কর্মচারী শুধু নিজের দেওয়া এন্ট্রি এডিট করতে পারে — অন্যের নয়।
   if (req.user.role === 'customer' && cur[0].created_by !== req.user.id) {
     return res.status(403).json({ error: 'দোকানদারের দেওয়া এন্ট্রি শুধু দোকানদারই এডিট করতে পারেন' });
+  }
+  if (req.user.role === 'employee' && cur[0].created_by !== req.user.id) {
+    return res.status(403).json({ error: 'কর্মচারী শুধু নিজের দেওয়া এন্ট্রি এডিট করতে পারেন' });
   }
   const { type, amount, date, note, payment_method } = req.body || {};
   const amt = amount === undefined ? cur[0].amount : Number(amount);
@@ -855,8 +1268,7 @@ app.put('/api/ledger/:id', auth, async (req, res) => {
     [type || null, amt, date || null, note ?? null,
      hasPm ? validPaymentMethod(payment_method) : null, hasPm, req.params.id]);
   const named = await pool.query(
-    `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id WHERE l.id=$1`,
-    [rows[0].id]);
+    `${ledgerSelect} WHERE l.id=$1`, [rows[0].id]);
   res.json({ entry: entryJson(named.rows[0]) });
 });
 
@@ -864,53 +1276,86 @@ app.delete('/api/ledger/:id', auth, async (req, res) => {
   const { rows: cur } = await pool.query('SELECT * FROM ledger WHERE id=$1', [req.params.id]);
   if (!cur.length) return res.status(404).json({ error: 'এন্ট্রি পাওয়া যায়নি' });
   if (!(await assertCustomerAccess(req, res, cur[0].customer_id))) return;
+  // কর্মচারী কোনো এন্ট্রিই মুছতে পারে না।
+  if (req.user.role === 'employee') {
+    return res.status(403).json({ error: 'কর্মচারী এন্ট্রি মুছতে পারেন না' });
+  }
   if (req.user.role === 'customer' && cur[0].created_by !== req.user.id) {
     return res.status(403).json({ error: 'দোকানদারের দেওয়া এন্ট্রি শুধু দোকানদারই মুছতে পারেন' });
   }
   await pool.query('DELETE FROM ledger WHERE id=$1', [req.params.id]);
-  // প্রমাণের ছবি থাকলে ফাইলটাও মুছে দাও (না মুছলেও এন্ট্রি মোছা ঠিক থাকে)।
+  // প্রমাণের ছবি থাকলে ফাইলটাও মুছে দাও — তবে অনুমোদিত জমা
+  // অনুরোধ একই ফাইল ব্যবহার করলে মুছবে না (অনুরোধের ছবি থাকবে)।
   if (cur[0].proof_image) {
-    try { fs.unlinkSync(path.join(UPLOAD_DIR, cur[0].proof_image)); } catch (_) {}
+    const shared = await pool.query(
+      'SELECT 1 FROM joma_requests WHERE proof_image=$1 LIMIT 1',
+      [cur[0].proof_image]).catch(() => ({ rows: [] }));
+    if (!shared.rows.length) {
+      try { fs.unlinkSync(path.join(UPLOAD_DIR, cur[0].proof_image)); } catch (_) {}
+    }
   }
   res.json({ ok: true });
 });
 
 // ---------- খরচের খাতা (দোকানের নিজের খরচ) ----------
-// শুধু দোকানদার (নিজেরটা) আর মালিক (সবারটা) দেখতে/বানাতে পারে;
-// কাস্টমারের এখানে কোনো কাজ নেই।
+// শুধু দোকানদার (নিজের চলতি দোকানেরটা) আর মালিক (সবারটা) দেখতে/
+// বানাতে পারে; কাস্টমার/কর্মচারীর এখানে কোনো কাজ নেই। খরচ
+// দোকান-ভিত্তিক — shop_id না দিলে প্রথম দোকান (পুরনো অ্যাপ)।
 app.get('/api/expenses', auth, async (req, res) => {
-  if (req.user.role === 'customer') {
+  if (req.user.role === 'customer' || req.user.role === 'employee') {
     return res.status(403).json({ error: 'খরচের খাতা শুধু দোকানদারের জন্য' });
   }
-  const rows = req.user.role === 'root'
-    ? (await pool.query(
-        `SELECT * FROM expenses ORDER BY date DESC, created_at DESC`)).rows
-    : (await pool.query(
-        `SELECT * FROM expenses WHERE shopkeeper_id=$1 ORDER BY date DESC, created_at DESC`,
-        [req.user.id])).rows;
+  let rows;
+  if (req.user.role === 'root') {
+    rows = req.query.shop_id
+      ? (await pool.query(
+          `SELECT * FROM expenses WHERE shop_id=$1 ORDER BY date DESC, created_at DESC`,
+          [req.query.shop_id])).rows
+      : (await pool.query(
+          `SELECT * FROM expenses ORDER BY date DESC, created_at DESC`)).rows;
+  } else {
+    const { shop, error } = await ownerShopFromQuery(req);
+    if (error) return res.status(403).json({ error });
+    rows = shop
+      ? (await pool.query(
+          `SELECT * FROM expenses WHERE shop_id=$1 ORDER BY date DESC, created_at DESC`,
+          [shop.id])).rows
+      : [];
+  }
   res.json({ expenses: rows.map(expenseJson) });
 });
 
 app.post('/api/expenses', auth, async (req, res) => {
-  if (req.user.role === 'customer') {
+  if (req.user.role === 'customer' || req.user.role === 'employee') {
     return res.status(403).json({ error: 'খরচের খাতা শুধু দোকানদারের জন্য' });
   }
-  const { amount, note, category, date, shopkeeper_id } = req.body || {};
+  const { amount, note, category, date, shopkeeper_id, shop_id } = req.body || {};
   const amt = Number(amount);
   if (!amt || amt <= 0) return res.status(400).json({ error: 'সঠিক টাকার পরিমাণ দিন' });
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return res.status(400).json({ error: 'তারিখ YYYY-MM-DD হতে হবে' });
-  // দোকানদারের খরচ তার নিজের নামেই; মালিক চাইলে অন্য দোকানদারের
-  // নামে খরচ লিখতে পারে (বডিতে shopkeeper_id দিলে)।
+  // দোকানদারের খরচ তার চলতি দোকানে; মালিক চাইলে অন্য দোকানদারের
+  // নামে খরচ লিখতে পারে (বডিতে shopkeeper_id/ shop_id দিলে)।
   let ownerId = req.user.id;
-  if (req.user.role === 'root' && shopkeeper_id) {
-    const { rows: target } = await pool.query('SELECT id FROM users WHERE id=$1', [shopkeeper_id]);
-    if (!target.length) return res.status(400).json({ error: 'দোকানদার খুঁজে পাওয়া যায়নি — সঠিক দোকানদার দিন' });
-    ownerId = target[0].id;
+  let shop = null;
+  if (shop_id) {
+    shop = await shopById(String(shop_id));
+    if (!shop) return res.status(400).json({ error: 'দোকান খুঁজে পাওয়া যায়নি' });
+    if (req.user.role === 'shopkeeper' && shop.owner_id !== req.user.id) {
+      return res.status(403).json({ error: 'এই দোকান আপনার নয়' });
+    }
+    ownerId = shop.owner_id;
+  } else {
+    if (req.user.role === 'root' && shopkeeper_id) {
+      const { rows: target } = await pool.query('SELECT id FROM users WHERE id=$1', [shopkeeper_id]);
+      if (!target.length) return res.status(400).json({ error: 'দোকানদার খুঁজে পাওয়া যায়নি — সঠিক দোকানদার দিন' });
+      ownerId = target[0].id;
+    }
+    shop = await firstShopOf(ownerId);
   }
   const { rows } = await pool.query(
-    `INSERT INTO expenses(shopkeeper_id,amount,note,category,date)
-     VALUES($1,$2,$3,$4,$5) RETURNING *`,
-    [ownerId, amt, note || '', category || '', date]);
+    `INSERT INTO expenses(shopkeeper_id,shop_id,amount,note,category,date)
+     VALUES($1,$2,$3,$4,$5,$6) RETURNING *`,
+    [ownerId, shop ? shop.id : null, amt, note || '', category || '', date]);
   res.status(201).json({ expense: expenseJson(rows[0]) });
 });
 
@@ -924,15 +1369,369 @@ app.delete('/api/expenses/:id', auth, async (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- দোকানসমূহ (একাধিক দোকান/ব্রাঞ্চ/ব্যবসা) ----------
+// দোকানদার: নিজের সব দোকান। কর্মচারী/কাস্টমার: শুধু নিজের দোকান।
+// মালিক (root): সব দোকান (প্যানেলের জন্য মালিকের তথ্যসহ)।
+app.get('/api/shops', auth, async (req, res) => {
+  let rows;
+  if (req.user.role === 'root') {
+    rows = (await pool.query(
+      `SELECT s.*, u.name AS owner_name, u.phone AS owner_phone,
+              (SELECT COUNT(*)::int FROM users c WHERE c.role='customer' AND c.shop_id=s.id) AS customers,
+              (SELECT COUNT(*)::int FROM users e WHERE e.role='employee' AND e.shop_id=s.id) AS employees
+       FROM shops s JOIN users u ON u.id=s.owner_id
+       ORDER BY u.name, s.created_at`)).rows;
+  } else if (req.user.role === 'shopkeeper') {
+    // নিজের দোকানগুলোতে অটো-ভেরিফাই যাচাই করে তাজা অবস্থা দাও।
+    await maybeAutoVerifyShops(req.user.id);
+    rows = (await pool.query(
+      `SELECT s.*,
+              (SELECT COUNT(*)::int FROM users c WHERE c.role='customer' AND c.shop_id=s.id) AS customers,
+              (SELECT COUNT(*)::int FROM users e WHERE e.role='employee' AND e.shop_id=s.id) AS employees
+       FROM shops s WHERE s.owner_id=$1 ORDER BY s.created_at, s.id`,
+      [req.user.id])).rows;
+  } else if (req.user.shop_id) {
+    rows = (await pool.query('SELECT * FROM shops WHERE id=$1', [req.user.shop_id])).rows;
+  } else {
+    rows = [];
+  }
+  res.json({ shops: rows.map(shopJson) });
+});
+
+// নতুন দোকান যোগ — নাম দিলেই নতুন কোড অটো; ভেরিফাইড ছাড়াই শুরু,
+// নিজের streak নিজে গুনবে। মালিক (root) অন্য দোকানদারের জন্যও পারে।
+app.post('/api/shops', auth, requireRole('root', 'shopkeeper'), async (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  if (!name) return res.status(400).json({ error: 'দোকানের নাম দিন' });
+  const address = String(req.body?.address || '').trim() || null;
+  let ownerId = req.user.id;
+  if (req.user.role === 'root' && req.body?.shopkeeper_id) {
+    const { rows } = await pool.query(
+      `SELECT id FROM users WHERE id=$1 AND role='shopkeeper'`,
+      [req.body.shopkeeper_id]);
+    if (!rows.length) return res.status(400).json({ error: 'দোকানদার খুঁজে পাওয়া যায়নি' });
+    ownerId = rows[0].id;
+  }
+  const shop = await createShop(ownerId, { name, address });
+  res.status(201).json({ shop: shopJson(shop) });
+});
+
+// দোকানের নাম/ঠিকানা বদলানো — শুধু মালিক (দোকানদার) বা root।
+app.put('/api/shops/:id', auth, requireRole('root', 'shopkeeper'), async (req, res) => {
+  const shop = await shopById(req.params.id);
+  if (!shop) return res.status(404).json({ error: 'দোকান পাওয়া যায়নি' });
+  if (req.user.role === 'shopkeeper' && shop.owner_id !== req.user.id) {
+    return res.status(403).json({ error: 'এই দোকান আপনার নয়' });
+  }
+  const { name, address } = req.body || {};
+  const { rows } = await pool.query(
+    `UPDATE shops SET
+       name=CASE WHEN $2 THEN $1 ELSE name END,
+       address=CASE WHEN $4 THEN $3 ELSE address END
+     WHERE id=$5 RETURNING *`,
+    [name !== undefined ? (String(name).trim() || shop.name) : null,
+     name !== undefined,
+     address !== undefined ? (String(address).trim() || null) : null,
+     address !== undefined, shop.id]);
+  await syncShopMirror(rows[0]);
+  res.json({ shop: shopJson(rows[0]) });
+});
+
+// ---------- কর্মচারী ব্যবস্থাপনা (দোকানদার) ----------
+// কর্মচারী নিজে রেজিস্টার করে (দোকান কোড দিয়ে); দোকানদার এখান
+// থেকে তালিকা দেখে অনুমোদন/বন্ধ/সরাতে পারেন।
+app.get('/api/employees', auth, requireRole('root', 'shopkeeper'), async (req, res) => {
+  const args = [];
+  let where;
+  if (req.user.role === 'root') {
+    where = `WHERE u.role='employee'`;
+    if (req.query.shop_id) { args.push(req.query.shop_id); where += ` AND u.shop_id=$${args.length}`; }
+  } else {
+    args.push(req.user.id);
+    where = `WHERE u.role='employee' AND u.shopkeeper_id=$1`;
+    if (req.query.shop_id) { args.push(req.query.shop_id); where += ` AND u.shop_id=$${args.length}`; }
+  }
+  const { rows } = await pool.query(
+    `SELECT u.*, sh.code AS sk_shop_code, sh.name AS shop_name_of
+     FROM users u LEFT JOIN shops sh ON sh.id=u.shop_id
+     ${where} ORDER BY u.is_approved ASC, u.name`, args);
+  res.json({
+    employees: rows.map(u => ({
+      ...userJson(u), shop_name: u.shop_name_of || null,
+    })),
+  });
+});
+
+// কর্মচারী অনুমোদন/অনুমোদন তুলে নেওয়া — শুধু তার দোকানের মালিক।
+async function loadOwnEmployee(req, res) {
+  const { rows } = await pool.query(
+    `SELECT * FROM users WHERE id=$1 AND role='employee'`, [req.params.id]);
+  if (!rows.length) {
+    res.status(404).json({ error: 'কর্মচারী পাওয়া যায়নি' });
+    return null;
+  }
+  const emp = rows[0];
+  if (req.user.role !== 'root' && emp.shopkeeper_id !== req.user.id) {
+    res.status(403).json({ error: 'এই কর্মচারী আপনার দোকানের নয়' });
+    return null;
+  }
+  return emp;
+}
+
+app.put('/api/employees/:id/approve', auth, requireRole('root', 'shopkeeper'), async (req, res) => {
+  const emp = await loadOwnEmployee(req, res);
+  if (!emp) return;
+  const approved = req.body?.approved === true;
+  await pool.query('UPDATE users SET is_approved=$1 WHERE id=$2', [approved, emp.id]);
+  res.json({ user: userJson(await loadUser(emp.id)) });
+});
+
+// কর্মচারী বন্ধ/চালু (অনুমোদন থাকলেও বন্ধ থাকলে লগইন হবে না)।
+app.put('/api/employees/:id/block', auth, requireRole('root', 'shopkeeper'), async (req, res) => {
+  const emp = await loadOwnEmployee(req, res);
+  if (!emp) return;
+  const blocked = req.body?.blocked === true;
+  await pool.query('UPDATE users SET is_blocked=$1 WHERE id=$2', [blocked, emp.id]);
+  res.json({ user: userJson(await loadUser(emp.id)) });
+});
+
+// কর্মচারী সরানো — অ্যাকাউন্ট মুছে যায়; তার দেওয়া এন্ট্রি থেকে যায়
+// (created_by NULL হয়ে যায়)।
+app.delete('/api/employees/:id', auth, requireRole('root', 'shopkeeper'), async (req, res) => {
+  const emp = await loadOwnEmployee(req, res);
+  if (!emp) return;
+  if (emp.photo_path) deleteProfilePhotoFile(emp.photo_path);
+  await pool.query('DELETE FROM users WHERE id=$1', [emp.id]);
+  res.json({ ok: true });
+});
+
+// ---------- কাস্টমারের জমা অনুরোধ ----------
+// কাস্টমার "জমা দিলাম" অনুরোধ পাঠায় (পরিমাণ, মাধ্যম, TrxID,
+// নোট, বিকাশ/নগদে ঐচ্ছিক প্রমাণের ছবি; ক্যাশে ছবি লাগে না)।
+// দোকানদার অনুমোদন করলেই একই ট্রানজ্যাকশনে জমা এন্ট্রি তৈরি হয়।
+app.post('/api/joma-requests', auth, requireRole('customer'), async (req, res) => {
+  const { amount, method, trx_id, note, proof_image } = req.body || {};
+  const amt = Number(amount);
+  if (!amt || amt <= 0) return res.status(400).json({ error: 'সঠিক টাকার পরিমাণ দিন' });
+  const m = validPaymentMethod(method) || 'cash';
+  if (!req.user.shop_id) return res.status(400).json({ error: 'আপনি কোনো দোকানে যুক্ত নেই' });
+  let proofName = null;
+  if (proof_image != null && String(proof_image).trim() !== '') {
+    if (!['bkash', 'nagad'].includes(m)) {
+      return res.status(400).json({ error: 'পেমেন্টের ছবি শুধু বিকাশ/নগদ জমার সাথে দেওয়া যায়' });
+    }
+    try {
+      proofName = saveProofImage(proof_image);
+    } catch (e) {
+      return res.status(400).json({ error: e.message || 'ছবি সংরক্ষণ করা যায়নি' });
+    }
+  }
+  const { rows } = await pool.query(
+    `INSERT INTO joma_requests(customer_id, shop_id, amount, method, trx_id, proof_image, note)
+     VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    [req.user.id, req.user.shop_id, amt, m,
+     m === 'cash' ? null : (String(trx_id || '').trim().slice(0, 64) || null),
+     proofName, String(note || '').trim()]);
+  const named = await pool.query(
+    `SELECT r.*, c.name AS customer_name, c.phone AS customer_phone,
+            s.name AS shop_name
+     FROM joma_requests r JOIN users c ON c.id=r.customer_id
+     JOIN shops s ON s.id=r.shop_id WHERE r.id=$1`, [rows[0].id]);
+  res.status(201).json({ request: jomaRequestJson(named.rows[0]) });
+});
+
+// তালিকা: কাস্টমার নিজের সব অনুরোধ (অবস্থাসহ); দোকানদার নিজের
+// দোকানের অনুরোধ (ডিফল্ট অপেক্ষমাণ; status=all দিলে সব;
+// all_shops=1 দিলে সব দোকানের — নোটিফিকেশন/হোম কার্ডের জন্য)।
+app.get('/api/joma-requests', auth, requireRole('root', 'shopkeeper', 'customer'), async (req, res) => {
+  const base = `
+    SELECT r.*, c.name AS customer_name, c.phone AS customer_phone,
+           s.name AS shop_name
+    FROM joma_requests r JOIN users c ON c.id=r.customer_id
+    JOIN shops s ON s.id=r.shop_id`;
+  let rows;
+  if (req.user.role === 'customer') {
+    rows = (await pool.query(
+      `${base} WHERE r.customer_id=$1 ORDER BY r.created_at DESC LIMIT 100`,
+      [req.user.id])).rows;
+  } else if (req.user.role === 'root') {
+    rows = (await pool.query(
+      `${base} ORDER BY r.created_at DESC LIMIT 500`)).rows;
+  } else {
+    const status = String(req.query.status || 'pending');
+    const conds = ['s.owner_id=$1'];
+    const args = [req.user.id];
+    if (req.query.all_shops !== '1') {
+      const { shop, error } = await ownerShopFromQuery(req);
+      if (error) return res.status(403).json({ error });
+      if (!shop) return res.json({ requests: [] });
+      args.push(shop.id);
+      conds.push(`r.shop_id=$${args.length}`);
+    }
+    if (status !== 'all') {
+      args.push(['pending', 'approved', 'rejected'].includes(status) ? status : 'pending');
+      conds.push(`r.status=$${args.length}`);
+    }
+    rows = (await pool.query(
+      `${base} WHERE ${conds.join(' AND ')} ORDER BY r.created_at DESC LIMIT 200`,
+      args)).rows;
+  }
+  res.json({ requests: rows.map(jomaRequestJson) });
+});
+
+// অনুরোধের প্রমাণের ছবি — কাস্টমার নিজে বা দোকানের মালিক।
+app.get('/api/joma-requests/:id/proof', auth, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT r.*, s.owner_id FROM joma_requests r
+     JOIN shops s ON s.id=r.shop_id WHERE r.id=$1`, [req.params.id]);
+  if (!rows.length) return res.status(404).json({ error: 'অনুরোধ পাওয়া যায়নি' });
+  const r = rows[0];
+  const allowed = req.user.role === 'root' ||
+    r.customer_id === req.user.id || r.owner_id === req.user.id;
+  if (!allowed) return res.status(403).json({ error: 'এই ছবি দেখার অধিকার নেই' });
+  if (!r.proof_image) return res.status(404).json({ error: 'এই অনুরোধে ছবি নেই' });
+  if (!/^[0-9a-f-]+\.(jpg|png)$/i.test(r.proof_image)) {
+    return res.status(404).json({ error: 'ছবি পাওয়া যায়নি' });
+  }
+  const file = path.resolve(UPLOAD_DIR, r.proof_image);
+  if (!file.startsWith(path.resolve(UPLOAD_DIR) + path.sep)) {
+    return res.status(404).json({ error: 'ছবি পাওয়া যায়নি' });
+  }
+  res.sendFile(file, (err) => {
+    if (err && !res.headersSent) res.status(404).json({ error: 'ছবি পাওয়া যায়নি' });
+  });
+});
+
+// অনুমোদন — একই ট্রানজ্যাকশনে জমা এন্ট্রি তৈরি + অনুরোধের অবস্থা
+// বদল। দুবার অনুমোদনে দুটো এন্ট্রি হবে না (আগে অনুমোদিত থাকলে
+// আগের ফলই ফেরত আসে)।
+app.put('/api/joma-requests/:id/approve', auth, requireRole('root', 'shopkeeper'), async (req, res) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      `SELECT r.*, s.owner_id FROM joma_requests r
+       JOIN shops s ON s.id=r.shop_id WHERE r.id=$1 FOR UPDATE OF r`,
+      [req.params.id]);
+    if (!rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'অনুরোধ পাওয়া যায়নি' });
+    }
+    const r = rows[0];
+    if (req.user.role !== 'root' && r.owner_id !== req.user.id) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'এই অনুরোধ আপনার দোকানের নয়' });
+    }
+    if (r.status === 'approved') {
+      await client.query('COMMIT');
+      const named = await pool.query(
+        `SELECT r.*, c.name AS customer_name, c.phone AS customer_phone,
+                s.name AS shop_name
+         FROM joma_requests r JOIN users c ON c.id=r.customer_id
+         JOIN shops s ON s.id=r.shop_id WHERE r.id=$1`, [r.id]);
+      return res.json({ request: jomaRequestJson(named.rows[0]), already: true });
+    }
+    if (r.status === 'rejected') {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'অনুরোধটি আগেই বাতিল করা হয়েছে' });
+    }
+    // এন্ট্রির তারিখ: কাস্টমার যেদিন টাকা পাঠিয়েছে (অনুরোধের দিন, ঢাকার তারিখ)।
+    // to_char দিয়ে সরাসরি yyyy-MM-dd — JS Date হয়ে দিন সরে যাবে না।
+    const dateRow = await client.query(
+      `SELECT to_char($1::timestamptz AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS d`,
+      [r.created_at]);
+    const entryDate = String(dateRow.rows[0].d).slice(0, 10);
+    const { rows: entryRows } = await client.query(
+      `INSERT INTO ledger(customer_id,type,amount,date,note,created_by,payment_method,proof_image,trx_id)
+       VALUES($1,'joma',$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      [r.customer_id, r.amount, entryDate, r.note || '', req.user.id,
+       r.method, r.proof_image, r.trx_id]);
+    await client.query(
+      `UPDATE joma_requests SET status='approved', decided_at=now(),
+         decided_by=$1, ledger_entry_id=$2 WHERE id=$3`,
+      [req.user.id, entryRows[0].id, r.id]);
+    await client.query('COMMIT');
+    const named = await pool.query(
+      `SELECT r.*, c.name AS customer_name, c.phone AS customer_phone,
+              s.name AS shop_name
+       FROM joma_requests r JOIN users c ON c.id=r.customer_id
+       JOIN shops s ON s.id=r.shop_id WHERE r.id=$1`, [r.id]);
+    const entry = await pool.query(`${ledgerSelect} WHERE l.id=$1`, [entryRows[0].id]);
+    res.json({
+      request: jomaRequestJson(named.rows[0]),
+      entry: entryJson(entry.rows[0]),
+    });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+});
+
+// বাতিল — কোনো এন্ট্রি হবে না; প্রমাণের ছবি থাকলে ফাইল মুছে যায়।
+// আগেই বাতিল থাকলে একই ফল (idempotent); অনুমোদিত হলে বাতিল নয়।
+// অনুমোদনের সাথে একই মুহূর্তে বাতিল চাপলেও যেন অনুমোদিত অনুরোধ
+// বাতিল হয়ে না যায় — তাই অনুমোদনের মতোই FOR UPDATE লক ধরে
+// ট্রানজ্যাকশনে অবস্থা বদল হয়।
+app.put('/api/joma-requests/:id/reject', auth, requireRole('root', 'shopkeeper'), async (req, res) => {
+  const client = await pool.connect();
+  let proofToDelete = null;
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      `SELECT r.*, s.owner_id FROM joma_requests r
+       JOIN shops s ON s.id=r.shop_id WHERE r.id=$1 FOR UPDATE OF r`,
+      [req.params.id]);
+    if (!rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'অনুরোধ পাওয়া যায়নি' });
+    }
+    const r = rows[0];
+    if (req.user.role !== 'root' && r.owner_id !== req.user.id) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'এই অনুরোধ আপনার দোকানের নয়' });
+    }
+    if (r.status === 'approved') {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'অনুরোধটি আগেই অনুমোদন করা হয়েছে' });
+    }
+    if (r.status === 'pending') {
+      await client.query(
+        `UPDATE joma_requests SET status='rejected', decided_at=now(),
+           decided_by=$1, proof_image=NULL WHERE id=$2`, [req.user.id, r.id]);
+      proofToDelete = r.proof_image;
+    }
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+  if (proofToDelete) {
+    try { fs.unlinkSync(path.join(UPLOAD_DIR, proofToDelete)); } catch (_) {}
+  }
+  const named = await pool.query(
+    `SELECT r.*, c.name AS customer_name, c.phone AS customer_phone,
+            s.name AS shop_name
+     FROM joma_requests r JOIN users c ON c.id=r.customer_id
+     JOIN shops s ON s.id=r.shop_id WHERE r.id=$1`, [req.params.id]);
+  res.json({ request: jomaRequestJson(named.rows[0]) });
+});
+
 // ---------- মালিক প্যানেল (root-only) ----------
 // আজকের তারিখ Asia/Dhaka অনুযায়ী — সার্ভার UTC-তে চললেও "আজ" মানে ঢাকার আজ।
 const dhakaToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
 
 app.get('/api/owner/stats', auth, requireRole('root'), async (req, res) => {
   const today = dhakaToday();
-  const [shops, customers, totals, todayTotals, perShop] = await Promise.all([
+  const [shops, customers, employees, shopCount, totals, todayTotals, perShop] = await Promise.all([
     pool.query(`SELECT COUNT(*)::int AS n FROM users WHERE role='shopkeeper'`),
     pool.query(`SELECT COUNT(*)::int AS n FROM users WHERE role='customer'`),
+    // কর্মচারী আলাদা গোনা — দোকানদার/কাস্টমারের সাথে মেশে না।
+    pool.query(`SELECT COUNT(*)::int AS n FROM users WHERE role='employee'`),
+    pool.query(`SELECT COUNT(*)::int AS n FROM shops`),
     pool.query(
       `SELECT COALESCE(SUM(CASE WHEN type='baki' THEN amount ELSE 0 END),0) AS b,
               COALESCE(SUM(CASE WHEN type='joma' THEN amount ELSE 0 END),0) AS j FROM ledger`),
@@ -955,6 +1754,8 @@ app.get('/api/owner/stats', auth, requireRole('root'), async (req, res) => {
   res.json({
     shopkeepers: shops.rows[0].n,
     customers: customers.rows[0].n,
+    employees: employees.rows[0].n,
+    shop_count: shopCount.rows[0].n,
     total_baki: Number(totals.rows[0].b),
     total_joma: Number(totals.rows[0].j),
     today: { baki: Number(todayTotals.rows[0].b), joma: Number(todayTotals.rows[0].j), count: todayTotals.rows[0].c },
@@ -977,15 +1778,19 @@ app.get('/api/owner/users', auth, requireRole('root'), async (req, res) => {
   const { rows } = await pool.query(
     `SELECT u.id, u.name, u.phone, u.role, u.shop_name, u.shopkeeper_id, u.created_at,
             u.last_active_at, u.is_blocked, u.app_version, u.google_connected, u.google_email,
-            u.shop_code, s.shop_code AS sk_shop_code,
+            u.shop_code, COALESCE(sh.code, s.shop_code) AS sk_shop_code,
             u.is_verified, u.verified_at,
+            u.shop_id, u.is_approved, sh.name AS bound_shop_name,
+            s.name AS owner_name,
             (SELECT MAX(l.created_at) FROM ledger l WHERE l.customer_id = u.id) AS last_entry_cust,
             (SELECT MAX(l.created_at) FROM ledger l JOIN users c ON c.id = l.customer_id WHERE c.shopkeeper_id = u.id) AS last_entry_shop,
             (SELECT COUNT(*)::int FROM ledger l WHERE l.customer_id = u.id) AS entries_count,
             (SELECT COALESCE(SUM(CASE WHEN l.type='baki' THEN l.amount ELSE 0 END),0)
                     - COALESCE(SUM(CASE WHEN l.type='joma' THEN l.amount ELSE 0 END),0)
              FROM ledger l WHERE l.customer_id = u.id) AS balance
-     FROM users u LEFT JOIN users s ON s.id = u.shopkeeper_id ${where} ORDER BY u.role, u.name`,
+     FROM users u
+     LEFT JOIN users s ON s.id = u.shopkeeper_id
+     LEFT JOIN shops sh ON sh.id = u.shop_id ${where} ORDER BY u.role, u.name`,
     args);
   // মালিক তালিকা খুললেই অটো ভেরিফাই যাচাই হয় — যোগ্য দোকানদার ব্যাজ পায়।
   for (const r of rows) {
@@ -996,6 +1801,11 @@ app.get('/api/owner/users', auth, requireRole('root'), async (req, res) => {
     return {
       id: r.id, name: r.name, phone: r.phone, role: r.role,
       shop_name: r.shop_name, shopkeeper_id: r.shopkeeper_id,
+      // কর্মচারী/কাস্টমার কোন দোকানের, কার অধীনে, অনুমোদন পেয়েছে কি না।
+      shop_id: r.shop_id || null,
+      bound_shop_name: r.bound_shop_name || null,
+      owner_name: r.owner_name || null,
+      is_approved: r.is_approved !== false,
       shop_code: r.shop_code || r.sk_shop_code || null,
       is_verified: !!r.is_verified,
       verified_at: r.verified_at ? r.verified_at.toISOString() : null,
@@ -1013,10 +1823,11 @@ app.get('/api/owner/users', auth, requireRole('root'), async (req, res) => {
 
 // সব লেনদেন: দোকান/তারিখ/নাম-নম্বর ফিল্টার, নতুন প্রথমে, সর্বোচ্চ ৫০০টি।
 app.get('/api/owner/entries', auth, requireRole('root'), async (req, res) => {
-  const { shopkeeper_id, from, to, q } = req.query;
+  const { shopkeeper_id, shop_id, from, to, q } = req.query;
   const conds = [];
   const args = [];
   if (shopkeeper_id) { args.push(shopkeeper_id); conds.push(`c.shopkeeper_id = $${args.length}`); }
+  if (shop_id) { args.push(shop_id); conds.push(`c.shop_id = $${args.length}`); }
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(from || ''))) { args.push(from); conds.push(`l.date >= $${args.length}`); }
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(to || ''))) { args.push(to); conds.push(`l.date <= $${args.length}`); }
   if (q && String(q).trim()) { args.push('%' + String(q).trim() + '%'); conds.push(`(c.name ILIKE $${args.length} OR c.phone ILIKE $${args.length})`); }
@@ -1024,11 +1835,12 @@ app.get('/api/owner/entries', auth, requireRole('root'), async (req, res) => {
   const { rows } = await pool.query(
     `SELECT l.id, l.type, l.amount, l.date, l.note, l.payment_method, l.created_at,
             c.name AS customer_name, c.phone AS customer_phone,
-            s.name AS shopkeeper_name, s.shop_name,
-            cb.name AS created_by_name
+            s.name AS shopkeeper_name, COALESCE(sh.name, s.shop_name) AS shop_name,
+            c.shop_id, cb.name AS created_by_name
      FROM ledger l
      JOIN users c ON c.id = l.customer_id
      LEFT JOIN users s ON s.id = c.shopkeeper_id
+     LEFT JOIN shops sh ON sh.id = c.shop_id
      LEFT JOIN users cb ON cb.id = l.created_by
      ${where}
      ORDER BY l.created_at DESC
@@ -1040,22 +1852,23 @@ app.get('/api/owner/entries', auth, requireRole('root'), async (req, res) => {
     created_at: r.created_at ? r.created_at.toISOString() : null,
     customer_name: r.customer_name, customer_phone: r.customer_phone,
     shopkeeper_name: r.shopkeeper_name, shop_name: r.shop_name,
-    created_by_name: r.created_by_name,
+    shop_id: r.shop_id || null, created_by_name: r.created_by_name,
   })) });
 });
 
 // বকেয়া বেশি কাস্টমার: বাকি > ০, বেশি প্রথমে, সর্বোচ্চ ৫০ জন।
 app.get('/api/owner/defaulters', auth, requireRole('root'), async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT u.id, u.name, u.phone, s.shop_name,
+    `SELECT u.id, u.name, u.phone, COALESCE(sh.name, s.shop_name) AS shop_name,
             COALESCE(SUM(CASE WHEN l.type='baki' THEN l.amount ELSE 0 END),0)
             - COALESCE(SUM(CASE WHEN l.type='joma' THEN l.amount ELSE 0 END),0) AS balance,
             MAX(l.created_at) AS last_entry_at
      FROM users u
      JOIN ledger l ON l.customer_id = u.id
      LEFT JOIN users s ON s.id = u.shopkeeper_id
+     LEFT JOIN shops sh ON sh.id = u.shop_id
      WHERE u.role='customer'
-     GROUP BY u.id, u.name, u.phone, s.shop_name
+     GROUP BY u.id, u.name, u.phone, sh.name, s.shop_name
      HAVING COALESCE(SUM(CASE WHEN l.type='baki' THEN l.amount ELSE 0 END),0)
             - COALESCE(SUM(CASE WHEN l.type='joma' THEN l.amount ELSE 0 END),0) > 0
      ORDER BY balance DESC
@@ -1079,20 +1892,68 @@ app.put('/api/owner/users/:id/block', auth, requireRole('root'), async (req, res
   res.json({ ok: true, is_blocked: blocked });
 });
 
-// ভেরিফাইড ব্যাজ দেওয়া/তোলা (মালিকের সিদ্ধান্তই চূড়ান্ত):
-// দিলে source='manual', তুলে নিলে source='revoked' — তখন অটোও আর
-// ব্যাজ দেয় না। শুধু দোকানদারকে ভেরিফাই করা যায়।
+// ভেরিফাইড ব্যাজ দেওয়া/তোলা (মালিকের সিদ্ধান্তই চূড়ান্ত) —
+// এখন দোকান-ভিত্তিক: প্রতি দোকানের ব্যাজ আলাদা, একটাকে দিলে
+// বাকিগুলো ভেরিফাইড হয় না। দিলে source='manual', তুলে নিলে
+// source='revoked' — তখন ওই দোকানে অটোও আর ব্যাজ দেয় না।
+app.put('/api/owner/shops/:id/verify', auth, requireRole('root'), async (req, res) => {
+  const verified = req.body?.verified === true;
+  const shop = await shopById(req.params.id);
+  if (!shop) return res.status(404).json({ error: 'দোকান পাওয়া যায়নি' });
+  const upd = await pool.query(
+    verified
+      ? `UPDATE shops SET is_verified=true, verified_at=now(), verified_source='manual' WHERE id=$1 RETURNING *`
+      : `UPDATE shops SET is_verified=false, verified_at=NULL, verified_source='revoked' WHERE id=$1 RETURNING *`,
+    [shop.id]);
+  await syncShopMirror(upd.rows[0]);
+  res.json({ shop: shopJson(upd.rows[0]) });
+});
+
+// সব দোকানের তালিকা (প্যানেলের জন্য): দোকানের নাম, মালিকের
+// নাম/নম্বর, কোড, ভেরিফাইড অবস্থা, গ্রাহক/কর্মচারী সংখ্যা।
+app.get('/api/owner/shops', auth, requireRole('root'), async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT s.*, u.name AS owner_name, u.phone AS owner_phone,
+            (SELECT COUNT(*)::int FROM users c WHERE c.role='customer' AND c.shop_id=s.id) AS customers,
+            (SELECT COUNT(*)::int FROM users e WHERE e.role='employee' AND e.shop_id=s.id) AS employees,
+            (SELECT COALESCE(SUM(l.amount),0) FROM ledger l JOIN users c ON c.id=l.customer_id
+              WHERE c.shop_id=s.id AND l.type='baki') AS total_baki,
+            (SELECT COALESCE(SUM(l.amount),0) FROM ledger l JOIN users c ON c.id=l.customer_id
+              WHERE c.shop_id=s.id AND l.type='joma') AS total_joma
+     FROM shops s JOIN users u ON u.id=s.owner_id
+     ORDER BY u.name, s.created_at`);
+  // তালিকা খুললেই অটো ভেরিফাই যাচাই — যোগ্য দোকান ব্যাজ পায়।
+  const owners = [...new Set(rows.map(r => r.owner_id))];
+  for (const ownerId of owners) await maybeAutoVerifyShops(ownerId);
+  const fresh = (await pool.query(
+    `SELECT s.*, u.name AS owner_name, u.phone AS owner_phone,
+            (SELECT COUNT(*)::int FROM users c WHERE c.role='customer' AND c.shop_id=s.id) AS customers,
+            (SELECT COUNT(*)::int FROM users e WHERE e.role='employee' AND e.shop_id=s.id) AS employees,
+            (SELECT COALESCE(SUM(l.amount),0) FROM ledger l JOIN users c ON c.id=l.customer_id
+              WHERE c.shop_id=s.id AND l.type='baki') AS total_baki,
+            (SELECT COALESCE(SUM(l.amount),0) FROM ledger l JOIN users c ON c.id=l.customer_id
+              WHERE c.shop_id=s.id AND l.type='joma') AS total_joma
+     FROM shops s JOIN users u ON u.id=s.owner_id
+     ORDER BY u.name, s.created_at`)).rows;
+  res.json({ shops: fresh.map(shopJson) });
+});
+
+// পুরনো প্যানেলের ব্যবহারকারী-ভিত্তিক ব্যাজ — এখন দোকানদারের
+// প্রথম দোকানে প্রয়োগ হয় (প্যানেল আপডেট হলে দোকান-ভিত্তিকটা চলবে)।
 app.put('/api/owner/users/:id/verify', auth, requireRole('root'), async (req, res) => {
   const verified = req.body?.verified === true;
   const { rows } = await pool.query('SELECT * FROM users WHERE id=$1', [req.params.id]);
   if (!rows.length) return res.status(404).json({ error: 'ব্যবহারকারী পাওয়া যায়নি' });
   if (rows[0].role !== 'shopkeeper') return res.status(400).json({ error: 'শুধু দোকানদারকে ভেরিফাই করা যায়' });
+  const shop = await firstShopOf(req.params.id);
+  if (!shop) return res.status(400).json({ error: 'এই দোকানদারের কোনো দোকান নেই' });
   const upd = await pool.query(
     verified
-      ? `UPDATE users SET is_verified=true, verified_at=now(), verified_source='manual' WHERE id=$1 RETURNING id`
-      : `UPDATE users SET is_verified=false, verified_at=NULL, verified_source='revoked' WHERE id=$1 RETURNING id`,
-    [req.params.id]);
-  res.json({ user: userJson(await loadUser(upd.rows[0].id)) });
+      ? `UPDATE shops SET is_verified=true, verified_at=now(), verified_source='manual' WHERE id=$1 RETURNING *`
+      : `UPDATE shops SET is_verified=false, verified_at=NULL, verified_source='revoked' WHERE id=$1 RETURNING *`,
+    [shop.id]);
+  await syncShopMirror(upd.rows[0]);
+  res.json({ user: userJson(await loadUser(req.params.id)), shop: shopJson(upd.rows[0]) });
 });
 
 // মাসিক রিপোর্ট (সব দোকান): মোট বাকি/জমা/নিট/লেনদেন + দোকানভিত্তিক ভাগ।
@@ -1108,15 +1969,18 @@ app.get('/api/owner/report', auth, requireRole('root'), async (req, res) => {
     `SELECT COALESCE(SUM(CASE WHEN type='baki' THEN amount ELSE 0 END),0) AS b,
             COALESCE(SUM(CASE WHEN type='joma' THEN amount ELSE 0 END),0) AS j,
             COUNT(*)::int AS c FROM ledger WHERE date >= $1 AND date < $2`, [from, to]);
+  // দোকানভিত্তিক ভাগ — প্রতিটা দোকান/ব্রাঞ্চ আলাদা সারি।
   const perShop = await pool.query(
-    `SELECT s.id AS shopkeeper_id, s.name AS shopkeeper_name, s.shop_name,
+    `SELECT sh.id AS shop_id, s.id AS shopkeeper_id, s.name AS shopkeeper_name,
+            COALESCE(sh.name, s.shop_name) AS shop_name,
             COALESCE(SUM(CASE WHEN l.type='baki' THEN l.amount ELSE 0 END),0) AS baki,
             COALESCE(SUM(CASE WHEN l.type='joma' THEN l.amount ELSE 0 END),0) AS joma,
             COUNT(l.id)::int AS count
      FROM ledger l JOIN users c ON c.id = l.customer_id
      LEFT JOIN users s ON s.id = c.shopkeeper_id
+     LEFT JOIN shops sh ON sh.id = c.shop_id
      WHERE l.date >= $1 AND l.date < $2
-     GROUP BY s.id, s.name, s.shop_name
+     GROUP BY sh.id, sh.name, s.id, s.name, s.shop_name
      ORDER BY baki DESC`, [from, to]);
   res.json({
     month: m,
@@ -1125,7 +1989,7 @@ app.get('/api/owner/report', auth, requireRole('root'), async (req, res) => {
     net: Number(totals.rows[0].b) - Number(totals.rows[0].j),
     count: totals.rows[0].c,
     shops: perShop.rows.map(r => ({
-      shopkeeper_id: r.shopkeeper_id, shopkeeper_name: r.shopkeeper_name, shop_name: r.shop_name,
+      shop_id: r.shop_id || null, shopkeeper_id: r.shopkeeper_id, shopkeeper_name: r.shopkeeper_name, shop_name: r.shop_name,
       total_baki: Number(r.baki), total_joma: Number(r.joma), count: r.count,
     })),
   });
@@ -1137,10 +2001,11 @@ app.get('/api/owner/export', auth, requireRole('root'), async (req, res) => {
   const { rows } = await pool.query(
     `SELECT l.date, l.type, l.amount, l.note, l.payment_method, l.created_at,
             c.name AS customer_name, c.phone AS customer_phone,
-            s.shop_name
+            COALESCE(sh.name, s.shop_name) AS shop_name
      FROM ledger l
      JOIN users c ON c.id = l.customer_id
      LEFT JOIN users s ON s.id = c.shopkeeper_id
+     LEFT JOIN shops sh ON sh.id = c.shop_id
      ORDER BY l.date DESC, l.created_at DESC`);
   const pm = { cash: 'ক্যাশ', bkash: 'বিকাশ', nagad: 'নগদ' };
   const cell = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
@@ -1161,20 +2026,31 @@ app.get('/api/owner/export', auth, requireRole('root'), async (req, res) => {
 // pin_hash কখনো থাকে না)। ফাইলনামে ঢাকার আজকের তারিখ।
 app.get('/api/owner/backup', auth, requireRole('root'), async (req, res) => {
   const users = (await pool.query(
-    `SELECT u.*, s.shop_code AS sk_shop_code FROM users u
-     LEFT JOIN users s ON s.id = u.shopkeeper_id ORDER BY u.role, u.name`)).rows;
+    `SELECT u.*, COALESCE(sh.code, s.shop_code) AS sk_shop_code FROM users u
+     LEFT JOIN users s ON s.id = u.shopkeeper_id
+     LEFT JOIN shops sh ON sh.id = u.shop_id ORDER BY u.role, u.name`)).rows;
   const entries = (await pool.query(
-    `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id ORDER BY l.date DESC, l.created_at DESC`)).rows;
+    `${ledgerSelect} ORDER BY l.date DESC, l.created_at DESC`)).rows;
   const expenses = (await pool.query(
     `SELECT * FROM expenses ORDER BY date DESC, created_at DESC`)).rows;
+  const shops = (await pool.query(
+    `SELECT s.*, u.name AS owner_name, u.phone AS owner_phone
+     FROM shops s JOIN users u ON u.id=s.owner_id ORDER BY u.name, s.created_at`)).rows;
+  const jomaRequests = (await pool.query(
+    `SELECT r.*, c.name AS customer_name, c.phone AS customer_phone,
+            s.name AS shop_name
+     FROM joma_requests r JOIN users c ON c.id=r.customer_id
+     JOIN shops s ON s.id=r.shop_id ORDER BY r.created_at DESC`)).rows;
   const announcements = (await pool.query(
     `SELECT a.*, u.name AS created_by_name FROM announcements a LEFT JOIN users u ON u.id=a.created_by ORDER BY a.created_at DESC`)).rows;
   const data = {
     app: 'hisab-ghor',
     exported_at: new Date().toISOString(),
     users: users.map(userJson),
+    shops: shops.map(shopJson),
     entries: entries.map(entryJson),
     expenses: expenses.map(expenseJson),
+    joma_requests: jomaRequests.map(jomaRequestJson),
     announcements: announcements.map(a => ({
       id: a.id, title: a.title, body: a.body || '',
       created_at: a.created_at ? a.created_at.toISOString() : null,
@@ -1198,10 +2074,11 @@ app.get('/api/owner/logins', auth, requireRole('root'), async (req, res) => {
   const { rows } = await pool.query(
     `SELECT ll.id, ll.user_id, ll.logged_at, ll.app_version,
             u.name, u.phone, u.role,
-            COALESCE(u.shop_name, s.shop_name) AS shop_name
+            COALESCE(sh.name, u.shop_name, s.shop_name) AS shop_name
      FROM login_logs ll
      JOIN users u ON u.id = ll.user_id
      LEFT JOIN users s ON s.id = u.shopkeeper_id
+     LEFT JOIN shops sh ON sh.id = u.shop_id
      ${where}
      ORDER BY ll.logged_at DESC
      LIMIT $${args.length}`,
@@ -1265,42 +2142,57 @@ app.delete('/api/owner/announcements/:id', auth, requireRole('root'), async (req
 app.get('/api/dashboard', auth, requireRole('root'), async (req, res) => {
   const c = await pool.query(`SELECT COUNT(*)::int AS n FROM users WHERE role='customer'`);
   const s = await pool.query(`SELECT COUNT(*)::int AS n FROM users WHERE role='shopkeeper'`);
+  const e = await pool.query(`SELECT COUNT(*)::int AS n FROM users WHERE role='employee'`);
+  const sh = await pool.query(`SELECT COUNT(*)::int AS n FROM shops`);
   const t = await pool.query(
     `SELECT COALESCE(SUM(CASE WHEN type='baki' THEN amount ELSE 0 END),0) AS b,
             COALESCE(SUM(CASE WHEN type='joma' THEN amount ELSE 0 END),0) AS j FROM ledger`);
   res.json({
     total_customers: c.rows[0].n, total_shopkeepers: s.rows[0].n,
+    total_employees: e.rows[0].n, total_shops: sh.rows[0].n,
     total_baki: Number(t.rows[0].b), total_joma: Number(t.rows[0].j),
   });
 });
 
 // নিজের দেখার অধিকারের ডাটা এক্সপোর্ট — Drive ব্যাকআপের সার্ভার-উৎস।
+// দোকানদার: সব দোকানের হিসাব একসাথে। কর্মচারীর এক্সপোর্ট নেই।
 app.get('/api/backup/export', auth, async (req, res) => {
-  let users, entries;
+  if (req.user.role === 'employee') {
+    return res.status(403).json({ error: 'কর্মচারীর জন্য ব্যাকআপ এক্সপোর্ট নেই' });
+  }
+  let users, entries, shops = [];
   if (req.user.role === 'root') {
     users = (await pool.query('SELECT * FROM users ORDER BY role, name')).rows;
     entries = (await pool.query(
-      `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id ORDER BY l.date DESC`)).rows;
+      `${ledgerSelect} ORDER BY l.date DESC`)).rows;
+    shops = (await pool.query('SELECT * FROM shops ORDER BY created_at')).rows;
   } else if (req.user.role === 'shopkeeper') {
     users = (await pool.query(
       `SELECT * FROM users WHERE id=$1 OR shopkeeper_id=$1 ORDER BY role, name`, [req.user.id])).rows;
     entries = (await pool.query(
-      `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id
-       WHERE u.shopkeeper_id=$1 ORDER BY l.date DESC`, [req.user.id])).rows;
+      `${ledgerSelect} WHERE u.shopkeeper_id=$1 ORDER BY l.date DESC`, [req.user.id])).rows;
+    shops = (await pool.query(
+      'SELECT * FROM shops WHERE owner_id=$1 ORDER BY created_at', [req.user.id])).rows;
   } else {
     users = (await pool.query('SELECT * FROM users WHERE id=$1', [req.user.id])).rows;
     entries = (await pool.query(
-      `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id
-       WHERE l.customer_id=$1 ORDER BY l.date DESC`, [req.user.id])).rows;
+      `${ledgerSelect} WHERE l.customer_id=$1 ORDER BY l.date DESC`, [req.user.id])).rows;
+    if (req.user.shop_id) {
+      shops = (await pool.query('SELECT * FROM shops WHERE id=$1', [req.user.shop_id])).rows;
+    }
   }
   res.json({
     app: 'hisab-ghor', owner_phone: req.user.phone, owner_role: req.user.role,
     created_at: new Date().toISOString(),
-    users: users.map(userJson), entries: entries.map(entryJson),
+    users: users.map(userJson), shops: shops.map(shopJson),
+    entries: entries.map(entryJson),
   });
 });
 
 app.post('/api/backup/import', auth, async (req, res) => {
+  if (req.user.role === 'employee') {
+    return res.status(403).json({ error: 'কর্মচারীর জন্য ব্যাকআপ ইমপোর্ট নেই' });
+  }
   const entries = Array.isArray(req.body?.entries) ? req.body.entries : [];
   let imported = 0, skipped = 0;
   for (const e of entries) {
