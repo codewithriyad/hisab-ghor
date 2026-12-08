@@ -569,4 +569,113 @@ void main() {
     // পুরনো কলাররা '$e' দেখায় — মেসেজটাই আসতে হবে।
     expect('${const ApiException(401, 'লগইন প্রয়োজন')}', 'লগইন প্রয়োজন');
   });
+
+  // ----- অগ্রিম (বেশি জমা) ফিক্সের টেস্ট -----
+
+  test('অগ্রিম — বেশি জমা দিলে অগ্রিম প্লাসে, পরে বাকি নিলে আগে কাটে', () {
+    // ব্যবহারকারীর স্ক্রিনশটের হিসাব: মোট বাকি ৫,৬৫৬, মোট জমা ৬,৬৫৫।
+    final t = Totals.fromEntries([
+      _e('baki', 5656, '2026-12-01'),
+      _e('joma', 6655, '2026-12-08'),
+    ]);
+    expect(t.balance, -999);
+    expect(t.hasAdvance, true);
+    expect(t.advance, 999);
+    // পরে ৫০০ বাকি নিলে অগ্রিম থেকে আগে কাটবে — বাকি ৪৯৯ অগ্রিম।
+    final t2 = Totals.fromEntries([
+      _e('baki', 5656, '2026-12-01'),
+      _e('joma', 6655, '2026-12-08'),
+      _e('baki', 500, '2026-12-09'),
+    ]);
+    expect(t2.balance, -499);
+    expect(t2.advance, 499);
+    // বাকি থাকলে অগ্রিম নেই; ঠিক শোধ হলেও অগ্রিম নেই।
+    expect(const Totals(3580, 2000).hasAdvance, false);
+    expect(const Totals(3580, 2000).advance, 0);
+    expect(const Totals(2000, 2000).hasAdvance, false);
+    expect(const Totals(2000, 2000).balance, 0);
+  });
+
+  test('balanceLabel — অগ্রিমে লেবেল বদলায়, অঙ্ক প্লাসে; ০-তে আগের মতো', () {
+    final adv =
+        balanceLabel(-999, dueLabel: 'বাকি আছে', advanceLabel: 'অগ্রিম আছে');
+    expect(adv.label, 'অগ্রিম আছে');
+    expect(adv.amount, 999);
+    expect(adv.advance, true);
+    final due =
+        balanceLabel(1580, dueLabel: 'বাকি আছে', advanceLabel: 'অগ্রিম আছে');
+    expect(due.label, 'বাকি আছে');
+    expect(due.amount, 1580);
+    expect(due.advance, false);
+    final zero =
+        balanceLabel(0, dueLabel: 'বাকি আছে', advanceLabel: 'অগ্রিম আছে');
+    expect(zero.label, 'বাকি আছে');
+    expect(zero.amount, 0);
+    expect(zero.advance, false);
+  });
+
+  test('totalDueOf — শুধু বাকি যাদের যোগফল, অগ্রিম বাদ, ঋণাত্মক নয়', () {
+    expect(totalDueOf([1580, -999, 500]), 2080);
+    // একমাত্র কাস্টমার অগ্রিম দিলে হোমের মোট বাকি ০ — মাইনাস নয়।
+    expect(totalDueOf([-999]), 0);
+    expect(totalDueOf([0, -44]), 0);
+    expect(totalDueOf(const <double>[]), 0);
+  });
+
+  test('অগ্রিমের lang লেবেল (বাংলা+ইংরেজি)', () {
+    final prev = Lang.code.value;
+    Lang.code.value = 'bn';
+    expect(Lang.t('advance_due'), 'অগ্রিম আছে');
+    expect(Lang.t('your_advance'), 'আপনার অগ্রিম');
+    expect(Lang.t('advance_amount').replaceAll('{amount}', '৳৯৯৯'),
+        'অগ্রিম ৳৯৯৯');
+    expect(Lang.t('receipt_advance').replaceAll('{amount}', '৳৪৪'),
+        'জমার পরের অগ্রিম: ৳৪৪');
+    Lang.code.value = 'en';
+    expect(Lang.t('advance_due'), 'Advance');
+    expect(Lang.t('your_advance'), 'Your advance');
+    Lang.code.value = prev;
+  });
+
+  test('তালিকার হিসাব সার্ভার থেকে — ক্যাশ ফাঁকা হলেও বাকি থাকলে পরিশোধ ব্যাজ নয়',
+      () {
+    LedgerEntry ce(String cid, String type, double amount,
+            {bool pending = false}) =>
+        LedgerEntry(
+          id: '$cid-$type-$amount',
+          customerId: cid,
+          customerName: cid,
+          type: type,
+          amount: amount,
+          date: '2026-12-08',
+          note: '',
+          pendingSync: pending,
+        );
+    // ব্যবহারকারীর স্ক্রিনশট: onik — মোট বাকি ২৮৮, মোট জমা ১৫৭,
+    // বাকি আছে ১৩১। লোকাল ক্যাশ ফাঁকা (বিস্তারিতে ঢুকে মুছে
+    // গিয়েছিল / নতুন লগইন) — তবু তালিকায় বাকিই দেখাবে।
+    final server = [ce('onik', 'baki', 288), ce('onik', 'joma', 157)];
+    final byCustomer = entriesByCustomer(server, const []);
+    final t = Totals.fromEntries(byCustomer['onik']!);
+    expect(t.balance, 131);
+    expect(showPaidOffBadge(t, byCustomer.containsKey('onik')), false);
+    // সত্যিই শোধ হলে ব্যাজ আসবে; লেনদেনই না থাকলে আসবে না।
+    final paid =
+        Totals.fromEntries([ce('x', 'baki', 100), ce('x', 'joma', 100)]);
+    expect(showPaidOffBadge(paid, true), true);
+    expect(showPaidOffBadge(const Totals(0, 0), false), false);
+    // অগ্রিম থাকলে ব্যাজ নয় — অগ্রিমই দেখাবে।
+    final adv =
+        Totals.fromEntries([ce('y', 'baki', 100), ce('y', 'joma', 250)]);
+    expect(adv.hasAdvance, true);
+    expect(adv.advance, 150);
+    expect(showPaidOffBadge(adv, true), false);
+    // অফলাইনে বানানো পেন্ডিং এন্ট্রি হিসাবের মধ্যে থাকে;
+    // সিঙ্ক হয়ে যাওয়া লোকাল এন্ট্রি দুইবার ধরা হয় না।
+    final merged = Totals.fromEntries(entriesByCustomer(server, [
+      ce('onik', 'joma', 31, pending: true),
+      ce('onik', 'joma', 157),
+    ])['onik']!);
+    expect(merged.balance, 100);
+  });
 }
