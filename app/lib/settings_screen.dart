@@ -6,6 +6,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
+import 'app_installer.dart';
 import 'backup_scheduler.dart';
 import 'certificate_screen.dart';
 import 'drive_backup.dart';
@@ -740,6 +741,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: _checkingUpdate
               ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white))
               : Text(Lang.t('check_update'), style: const TextStyle(fontSize: 16)),
+        ),
+        // পারমিশন — ফোনের সেটিংস থেকে অ্যাপের অনুমতি বদলান।
+        ListTile(
+          leading: const Icon(Icons.admin_panel_settings),
+          title: Text(Lang.t('permissions_title')),
+          subtitle: Text(Lang.t('permissions_sub')),
+          trailing: const Icon(Icons.open_in_new),
+          onTap: () => AppPermissions.openAppSettings(),
         ),
         // ৮. সার্ভার (API URL)
         const Divider(height: 32),

@@ -751,6 +751,121 @@ class Lang {
       'bn': 'এখনই আপডেট করুন',
       'en': 'Update now',
     },
+    'install_now': {
+      'bn': 'ইনস্টল করুন',
+      'en': 'Install now',
+    },
+    'install_ready': {
+      'bn': 'ডাউনলোড শেষ হয়েছে — ইনস্টল করুন',
+      'en': 'Download finished — install now',
+    },
+    'install_opening': {
+      'bn': 'ইনস্টলের পর্দা খুলছে…',
+      'en': 'Opening the installer…',
+    },
+    'install_not_opening': {
+      'bn': 'ইনস্টলের পর্দা না খুললে নিচের বোতাম চাপুন',
+      'en': 'If the installer doesn\'t open, tap the button below',
+    },
+    'install_failed': {
+      'bn': 'ইনস্টল শুরু হয়নি — আবার চাপুন।',
+      'en': 'Install didn\'t start — try again.',
+    },
+    'grant_permission': {
+      'bn': 'অনুমতি দিন',
+      'en': 'Allow',
+    },
+    'recheck': {
+      'bn': 'আবার চেক করুন',
+      'en': 'Check again',
+    },
+    'try_again': {
+      'bn': 'আবার চেষ্টা করুন',
+      'en': 'Try again',
+    },
+    'redownload': {
+      'bn': 'আবার ডাউনলোড করুন',
+      'en': 'Download again',
+    },
+    'open_settings': {
+      'bn': 'সেটিংস খুলুন',
+      'en': 'Open settings',
+    },
+    // ----- পারমিশন (শুরুর স্ক্রিন + Settings) -----
+    'permissions_title': {
+      'bn': 'পারমিশন',
+      'en': 'Permissions',
+    },
+    'permissions_open': {
+      'bn': 'ফোনের সেটিংসে পারমিশন বদলান',
+      'en': 'Change permissions in phone settings',
+    },
+    'permissions_sub': {
+      'bn': 'নোটিফিকেশন, SMS, ক্যামেরা, গ্যালারি আর আপডেট ইনস্টলের অনুমতি',
+      'en': 'Permissions for notifications, SMS, camera, gallery and update install',
+    },
+    'perm_setup_title': {
+      'bn': 'অনুমতি দিন',
+      'en': 'Allow permissions',
+    },
+    'perm_setup_body': {
+      'bn':
+          'এই সুবিধাগুলো ঠিকমতো চালাতে নিচের অনুমতিগুলো লাগবে। কোনোটা না দিলেও অ্যাপ চলবে — ওই সুবিধা ব্যবহারের সময় আবার চাওয়া হবে।',
+      'en':
+          'These permissions are needed for the features below. The app will still work if you skip any — you\'ll be asked again when you use that feature.',
+    },
+    'perm_continue': {
+      'bn': 'চালিয়ে যান',
+      'en': 'Continue',
+    },
+    'perm_granted': {
+      'bn': 'দেওয়া আছে',
+      'en': 'Allowed',
+    },
+    'perm_denied_settings': {
+      'bn': 'সেটিংস থেকে চালু করতে হবে — সেটিংস খুলুন',
+      'en': 'Turn it on from settings — open settings',
+    },
+    'perm_notify_title': {
+      'bn': 'নোটিফিকেশন',
+      'en': 'Notifications',
+    },
+    'perm_notify_reason': {
+      'bn': 'নতুন বাকি/জমা আর রিমাইন্ডারের খবর পাবেন',
+      'en': 'Get notified about new entries and reminders',
+    },
+    'perm_sms_title': {
+      'bn': 'SMS পড়া ও পাঠানো',
+      'en': 'Read & send SMS',
+    },
+    'perm_sms_reason': {
+      'bn': 'বিকাশ/নগদে টাকা এলে জমা ধরা যাবে, আর অটো রিমাইন্ডার পাঠানো যাবে',
+      'en': 'Detect bKash/Nagad payments and send auto reminders',
+    },
+    'perm_camera_title': {
+      'bn': 'ক্যামেরা',
+      'en': 'Camera',
+    },
+    'perm_camera_reason': {
+      'bn': 'QR হিসাব কার্ড স্ক্যান করতে লাগবে',
+      'en': 'Needed to scan QR cards',
+    },
+    'perm_photos_title': {
+      'bn': 'ছবি ও গ্যালারি',
+      'en': 'Photos & gallery',
+    },
+    'perm_photos_reason': {
+      'bn': 'বিকাশ/নগদ জমার পেমেন্টের ছবি জুড়তে লাগবে',
+      'en': 'Needed to attach payment screenshots to bKash/Nagad deposits',
+    },
+    'perm_install_title': {
+      'bn': 'অজানা অ্যাপ ইনস্টল',
+      'en': 'Install unknown apps',
+    },
+    'perm_install_reason': {
+      'bn': 'নতুন সংস্করণ অ্যাপের ভিতরেই ইনস্টল করতে লাগবে',
+      'en': 'Needed to install new versions inside the app',
+    },
     // ----- আপডেট চেক (Settings) -----
     'update_section': {
       'bn': 'অ্যাপ আপডেট',

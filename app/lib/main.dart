@@ -11,6 +11,7 @@ import 'drive_backup.dart';
 import 'expense_screen.dart';
 import 'lang.dart';
 import 'models.dart';
+import 'permission_setup.dart';
 import 'report_screen.dart';
 import 'screens.dart';
 import 'settings_screen.dart';
@@ -44,6 +45,8 @@ class _HisabGhorAppState extends State<HisabGhorApp> {
   AppUser? me;
   bool _loading = true;
   String _syncMsg = '';
+  // শুরুর পারমিশন স্ক্রিন একবার দেখানো হয়েছে কি না।
+  bool _permissionsDone = false;
   // ডার্ক মোড — Settings থেকে বদলানো যায়, SharedPreferences-এ থাকে।
   bool _dark = false;
 
@@ -57,6 +60,8 @@ class _HisabGhorAppState extends State<HisabGhorApp> {
     await api.load();
     final p = await SharedPreferences.getInstance();
     _dark = p.getBool('dark_mode') ?? false;
+    // শুরুর পারমিশন স্ক্রিন একবার দেখানো হয়েছে কি না।
+    _permissionsDone = p.getBool('permissions_onboarded') ?? false;
     // ভাষা — Settings থেকে সেভ করা, না থাকলে বাংলা (ডিফল্ট)।
     Lang.code.value = p.getString('app_language') ?? 'bn';
     // ফোর্স অটো-আপডেট — অ্যাপ চালু হলেই চেক শুরু (লগইন স্ক্রিনেও
@@ -75,6 +80,13 @@ class _HisabGhorAppState extends State<HisabGhorApp> {
     setState(() => me = user);
     final msg = await SyncService(api).sync(user);
     if (mounted) setState(() => _syncMsg = msg);
+  }
+
+  /// শুরুর পারমিশন স্ক্রিনের "চালিয়ে যান" — একবারই দেখাবে।
+  Future<void> _markPermissionsDone() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool('permissions_onboarded', true);
+    setState(() => _permissionsDone = true);
   }
 
   /// প্রোফাইল বদলালে (Settings থেকে) AppBar-এর নাম সাথে সাথে বদলায়।
@@ -170,7 +182,11 @@ class _HisabGhorAppState extends State<HisabGhorApp> {
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : me == null
               ? LoginScreen(api: api, onLoggedIn: _onLoggedIn)
-              : HomeScreen(api: api, me: me!, syncMsg: _syncMsg, onLogout: _logout, onSynced: (m) => setState(() => _syncMsg = m), darkMode: _dark, onDarkModeChanged: _setDark, onProfileChanged: _onProfileChanged),
+              : (!me!.isOwner && !_permissionsDone)
+                  // প্রথমবার লগইনের পর, হোমের আগে — সব পারমিশন
+                  // এক জায়গায় (একবারই দেখাবে)।
+                  ? PermissionSetupScreen(onDone: _markPermissionsDone)
+                  : HomeScreen(api: api, me: me!, syncMsg: _syncMsg, onLogout: _logout, onSynced: (m) => setState(() => _syncMsg = m), darkMode: _dark, onDarkModeChanged: _setDark, onProfileChanged: _onProfileChanged),
       ),
     );
   }

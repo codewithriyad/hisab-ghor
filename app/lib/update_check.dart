@@ -2,11 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'package:ota_update/ota_update.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
+import 'app_installer.dart';
 import 'lang.dart';
 
 /// ফোর্স অটো-আপডেট — নতুন করে বানানো (v1.3.1)।
@@ -202,8 +202,19 @@ class UpdateService with WidgetsBindingObserver {
 ///
 /// আপডেট অ্যাপের ভিতরেই হয়: নতুন APK অ্যাপ নিজে ডাউনলোড করে
 /// (প্রোগ্রেস দেখায়) তারপর ইনস্টলের পর্দা খোলে — আলাদা করে
-/// APK ডাউনলোড দিতে হয় না। প্রথমবার ফোনে "অজানা অ্যাপ ইনস্টল"
-/// অনুমতি চাইতে পারে — সেটা একবার চালু করলেই হয়।
+/// APK ডাউনলোড দিতে হয় না। ডাউনলোডের আগে "অজানা অ্যাপ
+/// ইনস্টল" অনুমতি চেক করা হয়; না থাকলে সেটিংসে নিয়ে যাওয়া
+/// হয়, ফিরে এলে ডাউনলোড নিজে শুরু হয়। ইনস্টলের পর্দা নিজে
+/// না খুললে ডাউনলোডের স্ক্রিনেই "ইনস্টল করুন" বোতাম থাকে —
+/// চাপলেই ডাউনলোড করা APK-র ইনস্টল intent আবার চলবে।
+/// কোনো ধাপে ফেইল করলে বাংলা কারণ + আবার চাপার বোতাম দেখায়;
+/// অ্যাপ কখনো নীরবে বন্ধ হয় না।
+///
+/// পুরনো বাগ (v1.3.2, ফোনে প্রমাণিত): ota_update প্লাগইন
+/// FileProvider অ্যাপের ম্যানিফেস্টে না থাকায় ডাউনলোডের পর
+/// মেইন থ্রেডে ক্র্যাশ করত — অ্যাপ বন্ধ হয়ে যেত, ইনস্টলের
+/// পর্দা আসত না। ota_update সরিয়ে নিজের ডাউনলোড+ইনস্টল কোড
+/// (AppInstaller) ব্যবহার করা হচ্ছে।
 class ForceUpdateScreen extends StatefulWidget {
   final String version;
   final String url;
@@ -214,47 +225,163 @@ class ForceUpdateScreen extends StatefulWidget {
   State<ForceUpdateScreen> createState() => _ForceUpdateScreenState();
 }
 
-class _ForceUpdateScreenState extends State<ForceUpdateScreen> {
-  bool _busy = false;
+enum _UpdatePhase {
+  /// কিছুই চলছে না — "এখনই আপডেট করুন" বোতাম।
+  idle,
+  /// "অজানা অ্যাপ ইনস্টল" অনুমতি নেই — সেটিংসে যেতে বলো।
+  needPerm,
+  /// APK ডাউনলোড হচ্ছে।
+  downloading,
+  /// ডাউনলোড ১০০% — ইনস্টল intent চালানো হয়েছে; "ইনস্টল
+  /// করুন" বোতাম দেখাচ্ছে (অটো না খুললে চাপলেই খুলবে)।
+  ready,
+  /// কোনো ধাপে ব্যর্থ — বাংলা কারণ + আবার চাপার বোতাম।
+  error,
+}
+
+class _ForceUpdateScreenState extends State<ForceUpdateScreen>
+    with WidgetsBindingObserver {
+  _UpdatePhase _phase = _UpdatePhase.idle;
   int _progress = 0;
   String? _error;
+  String? _apkPath;
+  // সেটিংস থেকে ফিরে এলে আবার চেক করতে হবে।
+  bool _awaitingSettingsReturn = false;
+  // ইনস্টল intent চালানোর পর অ্যাপ pause হলে ইনস্টলার খুলেছে।
+  bool _installFired = false;
+  bool _pausedAfterInstall = false;
+  bool _installHint = false;
+  Timer? _watchdog;
 
-  void _startUpdate() {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    _watchdog?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      if (_installFired) {
+        // ইনস্টলার খুলেছে — ওয়াচডগ থামাও।
+        _pausedAfterInstall = true;
+        _watchdog?.cancel();
+      }
+      return;
+    }
+    if (state != AppLifecycleState.resumed) return;
+    if (_awaitingSettingsReturn) {
+      _awaitingSettingsReturn = false;
+      // সেটিংস থেকে ফিরে — অনুমতি পেলে ডাউনলোড নিজে শুরু হবে।
+      _startUpdate();
+      return;
+    }
+    if (_installFired && _phase == _UpdatePhase.ready) {
+      // ইনস্টলার থেকে ফিরে এসেছে, অ্যাপ এখনো পুরনো সংস্করণ —
+      // ইনস্টল হয়নি; "ইনস্টল করুন" বোতামটাই দেখাচ্ছে।
+      _installFired = false;
+      _pausedAfterInstall = false;
+    }
+  }
+
+  /// "এখনই আপডেট করুন" / "আবার চেষ্টা করুন" — আগে ইনস্টল
+  /// পারমিশন চেক, তারপর ডাউনলোড।
+  Future<void> _startUpdate() async {
+    if (_phase == _UpdatePhase.downloading) return;
     // APK লিংক না হলে (রিলিজ পাতা) ব্রাউজারে খুলে দাও।
     if (!widget.url.toLowerCase().endsWith('.apk')) {
       launchUrl(Uri.parse(widget.url), mode: LaunchMode.externalApplication);
       return;
     }
     setState(() {
-      _busy = true;
-      _progress = 0;
       _error = null;
+      _progress = 0;
+      _installHint = false;
+      _installFired = false;
+      _pausedAfterInstall = false;
     });
-    OtaUpdate()
-        .execute(widget.url, destinationFilename: 'hisab-ghor.apk')
-        .listen((event) {
+    bool canInstall = false;
+    try {
+      canInstall = await AppInstaller.canInstall();
+    } catch (_) {
+      canInstall = false;
+    }
+    if (!mounted) return;
+    if (!canInstall) {
+      setState(() => _phase = _UpdatePhase.needPerm);
+      return;
+    }
+    await _downloadAndInstall();
+  }
+
+  /// "অনুমতি দিন" — সিস্টেম সেটিংস খোলো; ফিরে এলে resume-এ
+  /// আবার চেক করে ডাউনলোড নিজে শুরু হবে।
+  Future<void> _openInstallSettings() async {
+    _awaitingSettingsReturn = true;
+    await AppInstaller.openInstallSettings();
+  }
+
+  /// ডাউনলোড → ইনস্টল intent। কোনো ধাপে ফেইল করলে error ফেজ —
+  /// নীরবে কিছু হবে না।
+  Future<void> _downloadAndInstall() async {
+    setState(() => _phase = _UpdatePhase.downloading);
+    try {
+      final path = await AppInstaller.downloadApk(
+        widget.url,
+        onProgress: (p) {
+          if (mounted) setState(() => _progress = p);
+        },
+      );
       if (!mounted) return;
-      switch (event.status) {
-        case OtaStatus.DOWNLOADING:
-          setState(() => _progress = int.tryParse(event.value ?? '0') ?? 0);
-          break;
-        case OtaStatus.INSTALLING:
-          setState(() {
-            _busy = false;
-            _progress = 100;
-          });
-          break;
-        case OtaStatus.PERMISSION_NOT_GRANTED_ERROR:
-          setState(() {
-            _busy = false;
-            _error = Lang.t('unknown_install_perm');
-          });
-          break;
-        default:
-          setState(() {
-            _busy = false;
-            _error = Lang.t('download_failed');
-          });
+      _apkPath = path;
+      await _fireInstall();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _phase = _UpdatePhase.error;
+        _error = Lang.t('download_failed');
+      });
+    }
+  }
+
+  /// ইনস্টল intent চালাও (ডাউনলোড করা APK-তে)। intent শুরু
+  /// হলে ready ফেজ — ডাউনলোডের স্ক্রিনেই "ইনস্টল করুন" বোতাম
+  /// থাকে (অটো না খুললে চাপলেই খুলবে)। ৫ সেকেন্ডে অ্যাপ pause
+  /// না হলে ইনস্টলার খোলেনি — হিন্ট দেখাও।
+  Future<void> _fireInstall() async {
+    final path = _apkPath;
+    if (path == null) return;
+    bool started = false;
+    try {
+      started = await AppInstaller.installApk(path);
+    } catch (_) {
+      started = false;
+    }
+    if (!mounted) return;
+    if (!started) {
+      setState(() {
+        _phase = _UpdatePhase.error;
+        _error = Lang.t('install_failed');
+      });
+      return;
+    }
+    _installFired = true;
+    _pausedAfterInstall = false;
+    _installHint = false;
+    setState(() => _phase = _UpdatePhase.ready);
+    _watchdog?.cancel();
+    _watchdog = Timer(const Duration(seconds: 5), () {
+      if (!mounted) return;
+      if (_installFired && !_pausedAfterInstall) {
+        setState(() => _installHint = true);
       }
     });
   }
@@ -276,22 +403,79 @@ class _ForceUpdateScreenState extends State<ForceUpdateScreen> {
             style: const TextStyle(fontSize: 16),
           ),
           const SizedBox(height: 20),
-          if (_busy) ...[
-            LinearProgressIndicator(
-                value: _progress > 0 ? _progress / 100 : null),
-            const SizedBox(height: 8),
-            Text(Lang.t('downloading').replaceAll('{progress}', '$_progress'),
-                style: const TextStyle(fontSize: 15)),
-          ] else
+          if (_phase == _UpdatePhase.idle)
             FilledButton.icon(
               onPressed: _startUpdate,
               icon: const Icon(Icons.download),
               label: Text(Lang.t('update_now'), style: const TextStyle(fontSize: 16)),
             ),
-          if (_error != null) ...[
-            const SizedBox(height: 12),
-            Text(_error!, textAlign: TextAlign.center,
+          if (_phase == _UpdatePhase.needPerm) ...[
+            Text(Lang.t('unknown_install_perm'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 15)),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _openInstallSettings,
+              icon: const Icon(Icons.settings),
+              label: Text(Lang.t('grant_permission'),
+                  style: const TextStyle(fontSize: 16)),
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: _startUpdate,
+              child: Text(Lang.t('recheck')),
+            ),
+          ],
+          if (_phase == _UpdatePhase.downloading) ...[
+            LinearProgressIndicator(
+                value: _progress > 0 ? _progress / 100 : null),
+            const SizedBox(height: 8),
+            Text(Lang.t('downloading').replaceAll('{progress}', '$_progress'),
+                style: const TextStyle(fontSize: 15)),
+          ],
+          if (_phase == _UpdatePhase.ready) ...[
+            Text(Lang.t('install_ready'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Text(
+              _installHint
+                  ? Lang.t('install_not_opening')
+                  : Lang.t('install_opening'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 15)),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _fireInstall,
+              icon: const Icon(Icons.install_mobile),
+              label: Text(Lang.t('install_now'),
+                  style: const TextStyle(fontSize: 16)),
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: _downloadAndInstall,
+              child: Text(Lang.t('redownload')),
+            ),
+          ],
+          if (_phase == _UpdatePhase.error) ...[
+            Text(_error ?? Lang.t('download_failed'),
+                textAlign: TextAlign.center,
                 style: const TextStyle(color: Colors.red, fontSize: 15)),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _startUpdate,
+              icon: const Icon(Icons.refresh),
+              label: Text(Lang.t('try_again'),
+                  style: const TextStyle(fontSize: 16)),
+            ),
+            if (_apkPath != null) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _fireInstall,
+                icon: const Icon(Icons.install_mobile),
+                label: Text(Lang.t('install_now')),
+              ),
+            ],
           ],
         ]),
       ),

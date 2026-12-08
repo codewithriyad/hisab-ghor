@@ -28,6 +28,14 @@ class NotifyService {
     return await a?.requestNotificationsPermission() ?? true;
   }
 
+  /// নোটিফিকেশনের অনুমতি আছে কি না (শুরুর পারমিশন স্ক্রিনের
+  /// জন্য)। null = জানা যায়নি (Android নয়) — দেওয়া ধরে নাও।
+  static Future<bool?> areNotificationsEnabled() async {
+    final a = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    return await a?.areNotificationsEnabled();
+  }
+
   static Future<void> showNewCustomer(String name) async {
     await init();
     await _plugin.show(
