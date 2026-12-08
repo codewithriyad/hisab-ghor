@@ -5,6 +5,12 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- অ্যাপের ভিতরেই আপডেট ইনস্টল করার জন্য (অজানা অ্যাপ ইনস্টলের অনুমতি) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- SMS পড়ে জমা ধরা + অটো রিমাইন্ডার (শুধু ব্যবহারকারী চালু করলে চাওয়া হয়) -->
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <!-- QR স্ক্যানের জন্য ক্যামেরা -->
+    <uses-permission android:name="android.permission.CAMERA" />
     <application
         android:label="হিসাব ঘর"
         android:name="${applicationName}"
