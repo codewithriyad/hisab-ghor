@@ -37,6 +37,19 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- ইন-অ্যাপ আপডেটের APK ইনস্টল করার জন্য FileProvider
+             (নিজের ডাউনলোড+ইনস্টল কোড ব্যবহার করে; ota_update সরানো
+             হয়েছে — ওটার provider ম্যানিফেস্টে না থাকায় ডাউনলোডের
+             পর অ্যাপ ক্র্যাশ করত)। -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.hisabghor_fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
