@@ -99,6 +99,11 @@ async function initDb() {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS app_version TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS google_connected BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS google_email TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS shop_code TEXT UNIQUE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS verified_source TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS usage_streak_start TIMESTAMPTZ DEFAULT now();
     CREATE TABLE IF NOT EXISTS login_logs (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       user_id UUID REFERENCES users(id) ON DELETE CASCADE,
@@ -122,11 +127,83 @@ async function initDb() {
       created_at TIMESTAMPTZ DEFAULT now()
     );
   `);
+  // দোকান কোড: যেসব দোকানদারের কোড নেই, তাদের র‍্যান্ডম ইউনিক
+  // কোড দিয়ে দাও (পুরনো দোকানদাররাও কোড পাবে — কারো বাঁধন বদলাবে না)।
+  const { rows: noCode } = await pool.query(
+    `SELECT id FROM users WHERE role='shopkeeper' AND shop_code IS NULL`);
+  for (const r of noCode) {
+    const code = await uniqueShopCode();
+    await pool.query('UPDATE users SET shop_code=$1 WHERE id=$2', [code, r.id]);
+  }
+  // টানা ব্যবহারের শুরু: যাদের streak_start নেই, তাদের অ্যাকাউন্ট
+  // খোলার দিন থেকেই টানা ব্যবহার ধরা হয়।
+  await pool.query(
+    `UPDATE users SET usage_streak_start = created_at WHERE usage_streak_start IS NULL`);
+}
+
+// ---------- দোকান কোড ----------
+// ফরম্যাট: "HG-" + ৪ ডিজিটের র‍্যান্ডম সংখ্যা (যেমন HG-4821)।
+// "HG" = Hisab Ghor। কোড ফোন নম্বর থেকে বানানো হয় না, ক্রমানুসারেও নয়।
+const normalizeShopCode = (v) => {
+  const digits = String(v || '').replace(/\D/g, '');
+  if (!/^\d{4}$/.test(digits)) return null;
+  return 'HG-' + digits;
+};
+const randomShopCode = () =>
+  'HG-' + String(Math.floor(1000 + Math.random() * 9000));
+// ইউনিক কোড না পাওয়া পর্যন্ত আবার বানাও (সংঘর্ষ হলে)।
+async function uniqueShopCode() {
+  for (let i = 0; i < 20; i++) {
+    const code = randomShopCode();
+    const { rows } = await pool.query('SELECT 1 FROM users WHERE shop_code=$1', [code]);
+    if (!rows.length) return code;
+  }
+  throw new Error('দোকান কোড বানানো যায়নি — আবার চেষ্টা করুন');
+}
+
+// একজন ইউজারের পুরো রো — কাস্টমারের ক্ষেত্রে তার দোকানের কোডসহ
+// (sk_shop_code)। userJson-এ shop_code এখান থেকেই আসে।
+async function loadUser(id) {
+  const { rows } = await pool.query(
+    `SELECT u.*, s.shop_code AS sk_shop_code FROM users u
+     LEFT JOIN users s ON s.id = u.shopkeeper_id WHERE u.id=$1`, [id]);
+  return rows[0] || null;
+}
+
+// অটো ভেরিফাই — টানা ব্যবহারের নিয়ম: দোকানদার টানা ১৮০ দিন
+// (৬ মাস) ব্যবহার করলে ব্যাজ পায় (নীল টিক)। ৩০ দিনের বেশি লগইন
+// না করলে streak ভেঙে যায় (usage_streak_start আবার শুরু হয় —
+// লগইনে আর auth middleware-এ last_active_at আপডেটের সময়)।
+// ব্যাজ একবার পেলে পার্মানেন্ট — অটো চেক আর কিছু করে না; শুধু
+// মালিক ম্যানুয়ালি তুলতে পারে। মালিক ব্যাজ তুলে নিলে
+// (source='revoked') অটো আর দেয় না — মালিকের সিদ্ধান্তই চূড়ান্ত।
+// লগইন ও মালিকের users লোডে ডাকা হয়।
+async function maybeAutoVerify(user) {
+  if (!user || user.role !== 'shopkeeper' || user.is_verified) return user;
+  if (user.verified_source === 'revoked' || user.is_blocked) return user;
+  const { rows } = await pool.query(
+    `UPDATE users SET is_verified=true, verified_at=now(), verified_source='auto'
+     WHERE id=$1 AND role='shopkeeper' AND NOT is_blocked
+       AND usage_streak_start IS NOT NULL
+       AND usage_streak_start <= now() - interval '180 days'
+       AND (verified_source IS NULL OR verified_source <> 'revoked')
+       AND NOT is_verified
+     RETURNING verified_at`, [user.id]);
+  if (rows.length) {
+    user.is_verified = true;
+    user.verified_at = rows[0].verified_at;
+    user.verified_source = 'auto';
+  }
+  return user;
 }
 
 const userJson = (u) => ({
   id: u.id, name: u.name, phone: u.phone, role: u.role,
   shopkeeper_id: u.shopkeeper_id, shop_name: u.shop_name,
+  shop_code: u.shop_code || u.sk_shop_code || null,
+  is_verified: !!u.is_verified,
+  verified_at: u.verified_at instanceof Date ? u.verified_at.toISOString() : (u.verified_at || null),
+  usage_streak_start: u.usage_streak_start instanceof Date ? u.usage_streak_start.toISOString() : (u.usage_streak_start || null),
   shop_address: u.shop_address || null,
   address: u.address || null,
   app_version: u.app_version || null,
@@ -178,8 +255,14 @@ async function auth(req, res, next) {
     if (!rows.length) return res.status(401).json({ error: 'ব্যবহারকারী পাওয়া যায়নি' });
     if (rows[0].is_blocked) return res.status(403).json({ error: 'অ্যাকাউন্ট বন্ধ আছে' });
     req.user = payload;
+    // টানা ব্যবহারের streak: ৩০ দিনের বেশি না এলে streak ভেঙে যায় —
+    // তখন থেকে আবার গোনা শুরু (usage_streak_start = এখন)।
     pool.query(
-      `UPDATE users SET last_active_at = now() WHERE id=$1
+      `UPDATE users SET last_active_at = now(),
+         usage_streak_start = CASE
+           WHEN last_active_at IS NULL OR last_active_at < now() - interval '30 days'
+           THEN now() ELSE usage_streak_start END
+       WHERE id=$1
        AND (last_active_at IS NULL OR last_active_at < now() - interval '5 minutes')`,
       [payload.id]).catch(() => {});
     next();
@@ -280,12 +363,26 @@ app.put('/api/config', auth, requireRole('root'), async (req, res) => {
 app.post('/api/auth/login', async (req, res) => {
   const { phone, pin } = req.body || {};
   if (!phone || !pin) return res.status(400).json({ error: 'মোবাইল নম্বর ও পিন দিন' });
-  const { rows } = await pool.query('SELECT * FROM users WHERE phone=$1', [String(phone).trim()]);
+  const { rows } = await pool.query(
+    `SELECT u.*, s.shop_code AS sk_shop_code FROM users u
+     LEFT JOIN users s ON s.id = u.shopkeeper_id WHERE u.phone=$1`, [String(phone).trim()]);
   if (!rows.length) return res.status(401).json({ error: 'মোবাইল নম্বর বা পিন ভুল' });
   const ok = await bcrypt.compare(String(pin), rows[0].pin_hash);
   if (!ok) return res.status(401).json({ error: 'মোবাইল নম্বর বা পিন ভুল' });
   const user = rows[0];
   if (user.is_blocked) return res.status(403).json({ error: 'অ্যাকাউন্ট বন্ধ আছে' });
+  // লগইন নিজেই সক্রিয়তা — last_active_at এখন করো; ৩০ দিনের বেশি
+  // না এলে streak ভেঙে যায়, তখন থেকে আবার গোনা শুরু।
+  const streak = await pool.query(
+    `UPDATE users SET last_active_at=now(),
+       usage_streak_start = CASE
+         WHEN last_active_at IS NULL OR last_active_at < now() - interval '30 days'
+         THEN now() ELSE usage_streak_start END
+     WHERE id=$1 RETURNING usage_streak_start`,
+    [user.id]);
+  user.last_active_at = new Date();
+  user.usage_streak_start = streak.rows[0]?.usage_streak_start || user.usage_streak_start;
+  await maybeAutoVerify(user);
   // অ্যাপ কোন সংস্করণে চলছে — প্যানেলে "কে কোন ভার্সন চালাচ্ছে" দেখাতে।
   const appVersion = String(req.body?.app_version || '').trim().slice(0, 20) || null;
   if (appVersion) {
@@ -300,15 +397,10 @@ app.post('/api/auth/login', async (req, res) => {
 
 // ---------- নিজে নিজে অ্যাকাউন্ট (পাবলিক নিবন্ধন) ----------
 // দোকানদার ও কাস্টমার অ্যাপ থেকেই নিজের অ্যাকাউন্ট খুলতে পারে।
-// কাস্টমারকে অবশ্যই একটি দোকান বেছে নিতে হয় (shopkeeper_id)।
-app.get('/api/shops', async (req, res) => {
-  const { rows } = await pool.query(
-    `SELECT id, name, phone, shop_name, shop_address FROM users WHERE role='shopkeeper' ORDER BY shop_name NULLS LAST, name`);
-  res.json({ shops: rows });
-});
-
+// কাস্টমার দোকান কোড (HG-XXXX) দিয়ে দোকানে যুক্ত হয় — কোনো
+// পাবলিক দোকান-তালিকা নেই, তাই কেউ দোকানগুলো দেখতে পায় না।
 app.post('/api/auth/register', async (req, res) => {
-  const { name, phone, pin, role, shop_name, shopkeeper_id } = req.body || {};
+  const { name, phone, pin, role, shop_name, shop_code } = req.body || {};
   if (!name || !phone || !pin) return res.status(400).json({ error: 'নাম, মোবাইল নম্বর ও পিন দিন' });
   const phoneStr = String(phone).trim();
   if (!/^01[3-9]\d{8}$/.test(phoneStr)) return res.status(400).json({ error: 'সঠিক ১১ সংখ্যার মোবাইল নম্বর দিন' });
@@ -316,22 +408,27 @@ app.post('/api/auth/register', async (req, res) => {
   if (!['shopkeeper', 'customer'].includes(role)) return res.status(400).json({ error: 'দোকানদার বা কাস্টমার বেছে নিন' });
   let shopId = null;
   let shopName = null;
+  let shopCode = null;
   if (role === 'shopkeeper') {
     if (!shop_name || !String(shop_name).trim()) return res.status(400).json({ error: 'দোকানের নাম দিন' });
     shopName = String(shop_name).trim();
+    shopCode = await uniqueShopCode();
   } else {
-    if (!shopkeeper_id) return res.status(400).json({ error: 'দোকান বেছে নিন' });
-    const { rows } = await pool.query(`SELECT id FROM users WHERE id=$1 AND role='shopkeeper'`, [shopkeeper_id]);
-    if (!rows.length) return res.status(400).json({ error: 'দোকান খুঁজে পাওয়া যায়নি — সঠিক দোকান বেছে নিন' });
+    if (!shop_code || !String(shop_code).trim()) return res.status(400).json({ error: 'দোকান কোড দিন' });
+    const code = normalizeShopCode(shop_code);
+    if (!code) return res.status(400).json({ error: 'দোকান কোডটি সঠিক নয় — দোকানদারের কাছ থেকে সঠিক কোড নিয়ে আবার চেষ্টা করুন' });
+    const { rows } = await pool.query(
+      `SELECT id FROM users WHERE shop_code=$1 AND role='shopkeeper'`, [code]);
+    if (!rows.length) return res.status(400).json({ error: 'দোকান কোডটি সঠিক নয় — দোকানদারের কাছ থেকে সঠিক কোড নিয়ে আবার চেষ্টা করুন' });
     shopId = rows[0].id;
   }
   try {
     const hash = await bcrypt.hash(String(pin), 10);
     const { rows } = await pool.query(
-      `INSERT INTO users(name,phone,pin_hash,role,shopkeeper_id,shop_name)
-       VALUES($1,$2,$3,$4,$5,$6) RETURNING *`,
-      [String(name).trim(), phoneStr, hash, role, shopId, shopName]);
-    const user = rows[0];
+      `INSERT INTO users(name,phone,pin_hash,role,shopkeeper_id,shop_name,shop_code)
+       VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [String(name).trim(), phoneStr, hash, role, shopId, shopName, shopCode]);
+    const user = await loadUser(rows[0].id);
     const appVersion = String(req.body?.app_version || '').trim().slice(0, 20) || null;
     if (appVersion) {
       pool.query('UPDATE users SET app_version=$1 WHERE id=$2', [appVersion, user.id]).catch(() => {});
@@ -347,9 +444,19 @@ app.post('/api/auth/register', async (req, res) => {
 });
 
 app.get('/api/me', auth, async (req, res) => {
-  const { rows } = await pool.query('SELECT * FROM users WHERE id=$1', [req.user.id]);
-  if (!rows.length) return res.status(404).json({ error: 'ব্যবহারকারী পাওয়া যায়নি' });
-  res.json({ user: userJson(rows[0]) });
+  const user = await loadUser(req.user.id);
+  if (!user) return res.status(404).json({ error: 'ব্যবহারকারী পাওয়া যায়নি' });
+  res.json({ user: userJson(user) });
+});
+
+// কাস্টমারের নিজের দোকানের তথ্য (PDF হেডারের জন্য) —
+// কোনো তালিকা নয়, শুধু নিজের দোকানটাই আসে।
+app.get('/api/my-shop', auth, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT s.id, s.name, s.phone, s.shop_name, s.shop_address, s.is_verified
+     FROM users u LEFT JOIN users s ON s.id = u.shopkeeper_id WHERE u.id=$1`, [req.user.id]);
+  if (!rows.length || !rows[0].id) return res.json({ shop: null });
+  res.json({ shop: rows[0] });
 });
 
 // ---------- পিন বদলানো / প্রোফাইল বদলানো ----------
@@ -390,9 +497,9 @@ app.put('/api/auth/profile', auth, async (req, res) => {
   }
   if (address !== undefined) newAddress = String(address).trim() || null;
   const { rows: upd } = await pool.query(
-    `UPDATE users SET name=$1, shop_name=$2, shop_address=$3, address=$4 WHERE id=$5 RETURNING *`,
+    `UPDATE users SET name=$1, shop_name=$2, shop_address=$3, address=$4 WHERE id=$5 RETURNING id`,
     [newName, newShopName, newShopAddress, newAddress, req.user.id]);
-  res.json({ user: userJson(upd[0]) });
+  res.json({ user: userJson(await loadUser(upd[0].id)) });
 });
 
 // ---------- Google কানেক্টের অবস্থা ----------
@@ -411,15 +518,20 @@ app.post('/api/auth/google-status', auth, async (req, res) => {
 });
 
 // ---------- Users ----------
+// কাস্টমারের ক্ষেত্রে তার দোকানের কোডসহ (sk_shop_code)।
+const usersWithShopCode = `
+  SELECT u.*, s.shop_code AS sk_shop_code FROM users u
+  LEFT JOIN users s ON s.id = u.shopkeeper_id`;
+
 app.get('/api/users', auth, async (req, res) => {
   let rows;
   if (req.user.role === 'root') {
-    rows = (await pool.query('SELECT * FROM users ORDER BY role, name')).rows;
+    rows = (await pool.query(`${usersWithShopCode} ORDER BY u.role, u.name`)).rows;
   } else if (req.user.role === 'shopkeeper') {
     rows = (await pool.query(
-      `SELECT * FROM users WHERE id=$1 OR shopkeeper_id=$1 ORDER BY role, name`, [req.user.id])).rows;
+      `${usersWithShopCode} WHERE u.id=$1 OR u.shopkeeper_id=$1 ORDER BY u.role, u.name`, [req.user.id])).rows;
   } else {
-    rows = (await pool.query('SELECT * FROM users WHERE id=$1', [req.user.id])).rows;
+    rows = (await pool.query(`${usersWithShopCode} WHERE u.id=$1`, [req.user.id])).rows;
   }
   res.json({ users: rows.map(userJson) });
 });
@@ -427,12 +539,12 @@ app.get('/api/users', auth, async (req, res) => {
 app.get('/api/customers', auth, async (req, res) => {
   let rows;
   if (req.user.role === 'root') {
-    rows = (await pool.query(`SELECT * FROM users WHERE role='customer' ORDER BY name`)).rows;
+    rows = (await pool.query(`${usersWithShopCode} WHERE u.role='customer' ORDER BY u.name`)).rows;
   } else if (req.user.role === 'shopkeeper') {
     rows = (await pool.query(
-      `SELECT * FROM users WHERE role='customer' AND shopkeeper_id=$1 ORDER BY name`, [req.user.id])).rows;
+      `${usersWithShopCode} WHERE u.role='customer' AND u.shopkeeper_id=$1 ORDER BY u.name`, [req.user.id])).rows;
   } else {
-    rows = (await pool.query(`SELECT * FROM users WHERE id=$1`, [req.user.id])).rows;
+    rows = (await pool.query(`${usersWithShopCode} WHERE u.id=$1`, [req.user.id])).rows;
   }
   res.json({ customers: rows.map(userJson) });
 });
@@ -453,9 +565,9 @@ app.post('/api/users', auth, requireRole('root', 'shopkeeper'), async (req, res)
     const hash = await bcrypt.hash(String(pin), 10);
     const { rows } = await pool.query(
       `INSERT INTO users(name,phone,pin_hash,role,shopkeeper_id,shop_name)
-       VALUES($1,$2,$3,$4,$5,$6) RETURNING *`,
+       VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
       [name, String(phone).trim(), hash, role, shopId, shop_name || null]);
-    res.status(201).json({ user: userJson(rows[0]) });
+    res.status(201).json({ user: userJson(await loadUser(rows[0].id)) });
   } catch (e) {
     if (e.code === '23505') return res.status(409).json({ error: 'এই মোবাইল নম্বরে অ্যাকাউন্ট আছে' });
     throw e;
@@ -471,9 +583,9 @@ app.put('/api/users/:id', auth, async (req, res) => {
     (req.user.role === 'shopkeeper' && t.role === 'customer' && t.shopkeeper_id === req.user.id);
   if (!allowed) return res.status(403).json({ error: 'এডিটের অধিকার নেই' });
   const { rows } = await pool.query(
-    `UPDATE users SET name=COALESCE($1,name), phone=COALESCE($2,phone) WHERE id=$3 RETURNING *`,
+    `UPDATE users SET name=COALESCE($1,name), phone=COALESCE($2,phone) WHERE id=$3 RETURNING id`,
     [name || null, phone ? String(phone).trim() : null, req.params.id]);
-  res.json({ user: userJson(rows[0]) });
+  res.json({ user: userJson(await loadUser(rows[0].id)) });
 });
 
 app.delete('/api/users/:id', auth, requireRole('root'), async (req, res) => {
@@ -766,19 +878,28 @@ app.get('/api/owner/users', auth, requireRole('root'), async (req, res) => {
   const { rows } = await pool.query(
     `SELECT u.id, u.name, u.phone, u.role, u.shop_name, u.shopkeeper_id, u.created_at,
             u.last_active_at, u.is_blocked, u.app_version, u.google_connected, u.google_email,
+            u.shop_code, s.shop_code AS sk_shop_code,
+            u.is_verified, u.verified_at,
             (SELECT MAX(l.created_at) FROM ledger l WHERE l.customer_id = u.id) AS last_entry_cust,
             (SELECT MAX(l.created_at) FROM ledger l JOIN users c ON c.id = l.customer_id WHERE c.shopkeeper_id = u.id) AS last_entry_shop,
             (SELECT COUNT(*)::int FROM ledger l WHERE l.customer_id = u.id) AS entries_count,
             (SELECT COALESCE(SUM(CASE WHEN l.type='baki' THEN l.amount ELSE 0 END),0)
                     - COALESCE(SUM(CASE WHEN l.type='joma' THEN l.amount ELSE 0 END),0)
              FROM ledger l WHERE l.customer_id = u.id) AS balance
-     FROM users u ${where} ORDER BY u.role, u.name`,
+     FROM users u LEFT JOIN users s ON s.id = u.shopkeeper_id ${where} ORDER BY u.role, u.name`,
     args);
+  // মালিক তালিকা খুললেই অটো ভেরিফাই যাচাই হয় — যোগ্য দোকানদার ব্যাজ পায়।
+  for (const r of rows) {
+    if (r.role === 'shopkeeper') await maybeAutoVerify(r);
+  }
   res.json({ users: rows.map(r => {
     const lastEntry = r.role === 'shopkeeper' ? r.last_entry_shop : r.last_entry_cust;
     return {
       id: r.id, name: r.name, phone: r.phone, role: r.role,
       shop_name: r.shop_name, shopkeeper_id: r.shopkeeper_id,
+      shop_code: r.shop_code || r.sk_shop_code || null,
+      is_verified: !!r.is_verified,
+      verified_at: r.verified_at ? r.verified_at.toISOString() : null,
       created_at: r.created_at ? r.created_at.toISOString() : null,
       last_active_at: r.last_active_at ? r.last_active_at.toISOString() : null,
       last_entry_at: lastEntry ? lastEntry.toISOString() : null,
@@ -859,6 +980,22 @@ app.put('/api/owner/users/:id/block', auth, requireRole('root'), async (req, res
   res.json({ ok: true, is_blocked: blocked });
 });
 
+// ভেরিফাইড ব্যাজ দেওয়া/তোলা (মালিকের সিদ্ধান্তই চূড়ান্ত):
+// দিলে source='manual', তুলে নিলে source='revoked' — তখন অটোও আর
+// ব্যাজ দেয় না। শুধু দোকানদারকে ভেরিফাই করা যায়।
+app.put('/api/owner/users/:id/verify', auth, requireRole('root'), async (req, res) => {
+  const verified = req.body?.verified === true;
+  const { rows } = await pool.query('SELECT * FROM users WHERE id=$1', [req.params.id]);
+  if (!rows.length) return res.status(404).json({ error: 'ব্যবহারকারী পাওয়া যায়নি' });
+  if (rows[0].role !== 'shopkeeper') return res.status(400).json({ error: 'শুধু দোকানদারকে ভেরিফাই করা যায়' });
+  const upd = await pool.query(
+    verified
+      ? `UPDATE users SET is_verified=true, verified_at=now(), verified_source='manual' WHERE id=$1 RETURNING id`
+      : `UPDATE users SET is_verified=false, verified_at=NULL, verified_source='revoked' WHERE id=$1 RETURNING id`,
+    [req.params.id]);
+  res.json({ user: userJson(await loadUser(upd.rows[0].id)) });
+});
+
 // মাসিক রিপোর্ট (সব দোকান): মোট বাকি/জমা/নিট/লেনদেন + দোকানভিত্তিক ভাগ।
 app.get('/api/owner/report', auth, requireRole('root'), async (req, res) => {
   const m = String(req.query.month || '');
@@ -924,7 +1061,9 @@ app.get('/api/owner/export', auth, requireRole('root'), async (req, res) => {
 // পুরো ডাটা JSON ফাইল হিসেবে নামে (pin_hash ছাড়া — userJson-এ
 // pin_hash কখনো থাকে না)। ফাইলনামে ঢাকার আজকের তারিখ।
 app.get('/api/owner/backup', auth, requireRole('root'), async (req, res) => {
-  const users = (await pool.query('SELECT * FROM users ORDER BY role, name')).rows;
+  const users = (await pool.query(
+    `SELECT u.*, s.shop_code AS sk_shop_code FROM users u
+     LEFT JOIN users s ON s.id = u.shopkeeper_id ORDER BY u.role, u.name`)).rows;
   const entries = (await pool.query(
     `SELECT l.*, u.name AS customer_name FROM ledger l JOIN users u ON u.id=l.customer_id ORDER BY l.date DESC, l.created_at DESC`)).rows;
   const expenses = (await pool.query(
