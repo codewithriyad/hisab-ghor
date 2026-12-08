@@ -1,6 +1,9 @@
 // হিসাব ঘর — ছোট ইউনিট টেস্ট (বাংলা সংখ্যা/টাকা ফরম্যাট, ফোর্স আপডেটের সংস্করণ তুলনা)।
+import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hisab_ghor/api.dart';
+import 'package:hisab_ghor/app_installer.dart';
 import 'package:hisab_ghor/certificate_screen.dart';
 import 'package:hisab_ghor/models.dart';
 import 'package:hisab_ghor/score.dart';
@@ -464,5 +467,50 @@ void main() {
 
   test('বাংলা লম্বা তারিখ', () {
     expect(bnLongDate(DateTime(2026, 12, 8)), '৮ ডিসেম্বর ২০২৬');
+  });
+
+  // ইন-অ্যাপ আপডেটের ডাউনলোড — লোকাল সার্ভার থেকে APK নামিয়ে
+  // ফাইলে লেখে, প্রোগ্রেস ১০০-তে পৌঁছায়; HTTP এররে ব্যতিক্রম।
+  test('AppInstaller.downloadApk লোকাল সার্ভার থেকে নামায়', () async {
+    final bytes = Uint8List.fromList(List.generate(100000, (i) => i % 256));
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((req) {
+      req.response.headers.contentLength = bytes.length;
+      req.response.add(bytes);
+      req.response.close();
+    });
+    addTearDown(() => server.close(force: true));
+    final progress = <int>[];
+    final path = await AppInstaller.downloadApk(
+      'http://127.0.0.1:${server.port}/hisab-ghor.apk',
+      onProgress: progress.add,
+    );
+    final file = File(path);
+    expect(await file.exists(), true);
+    expect(await file.readAsBytes(), bytes);
+    expect(progress.last, 100);
+    expect(progress.first, greaterThan(0));
+    await file.delete();
+  });
+
+  test('AppInstaller.downloadApk HTTP 404-এ ব্যতিক্রম ছোড়ে', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((req) {
+      req.response.statusCode = 404;
+      req.response.close();
+    });
+    addTearDown(() => server.close(force: true));
+    await expectLater(
+      AppInstaller.downloadApk(
+        'http://127.0.0.1:${server.port}/missing.apk',
+        onProgress: (_) {},
+      ),
+      throwsA(isA<HttpException>()),
+    );
+  });
+
+  test('AppInstaller ডেস্কটপে ইনস্টল করতে পারে না (নেটিভ নেই)', () async {
+    expect(await AppInstaller.canInstall(), false);
+    expect(await AppInstaller.installApk('/tmp/নেই.apk'), false);
   });
 }
