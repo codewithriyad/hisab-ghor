@@ -62,6 +62,14 @@ android {
             }
         }
     }
+
+    lint {
+        // image_picker_android-এর উপর release lint (lintVitalAnalyzeRelease)
+        // AGP-র lint টুলের বাগে ক্র্যাশ করে (JavaDocParser NoSuchMethodError) —
+        // এটা আমাদের কোডের এরর নয়। flutter analyze-ই আসল চেক (০ এরর),
+        // তাই release বিল্ডের lint গেট বন্ধ করা হলো।
+        checkReleaseBuilds = false
+    }
 }
 
 kotlin {
