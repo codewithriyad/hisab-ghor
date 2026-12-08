@@ -70,7 +70,7 @@ section .sub{text-align:center;color:#5b6b62;margin-bottom:28px}
 .dl p{color:#5b6b62;margin-top:8px}
 footer{text-align:center;padding:36px 0 48px;color:#5b6b62;font-size:14px}
 footer a{color:var(--teal);text-decoration:none;font-weight:600}
-@media(max-width:700px){.hero{grid-template-columns:1fr}.hero h1{font-size:32px}header .name{font-size:24px}.who{grid-template-columns:1fr}}
+@media(max-width:700px){.hero{grid-template-columns:1fr}.hero h1{font-size:32px}header .name{font-size:24px}.who{grid-template-columns:1fr}nav .wrap{flex-wrap:wrap}nav .links{margin-left:0;flex-wrap:wrap;gap:8px 14px}}
 </style>
 </head>
 <body>
@@ -90,12 +90,12 @@ footer a{color:var(--teal);text-decoration:none;font-weight:600}
 
   <div class="hero">
     <div>
-      <div class="badge">নতুন সংস্করণ <b>v1.3.2</b> — SMS-এ জমা ধরা, অটো রিমাইন্ডার, আচরণ স্কোর, দিনের হিসাব, QR কার্ড, দোকান কোড, ভেরিফাইড ব্যাজ, ভেরিফাইড সার্টিফিকেট, Shop Status সহ</div>
+      <div class="badge">নতুন সংস্করণ <b>v1.3.5</b> — কাস্টমারের জমা অনুরোধ, কর্মচারী অ্যাকাউন্ট, এক লগইনে একাধিক দোকানসহ</div>
       <h1>দোকানের বাকি হিসাব,<br><span>এখন খাতার চেয়ে সহজ</span></h1>
       <p>কাস্টমার আর দোকানদার নিজে অ্যাকাউন্ট খুলুন। বাকি নিলে আর টাকা জমা দিলে তারিখসহ লিখে রাখুন। হিসাব থাকে সার্ভারে — ফোন হারালেও হারাবে না।</p>
       <a class="btn" href="https://github.com/codewithriyad/hisab-ghor/releases/latest/download/hisab-ghor-release.apk">⬇ APK ডাউনলোড করুন<small>Android ফোনের জন্য • বিনামূল্যে</small></a>
       <a class="link" href="https://github.com/codewithriyad/hisab-ghor/releases">সব রিলিজ দেখুন →</a>
-      <div class="chips"><span>Android</span><span>v1.3.2</span><span>বিনামূল্যে</span><span>অফলাইন চলে</span></div>
+      <div class="chips"><span>Android</span><span>v1.3.5</span><span>বিনামূল্যে</span><span>অফলাইন চলে</span></div>
     </div>
     <img src="images/hero.png" alt="দোকানদার খাতা আর ফোনে হিসাব রাখছেন">
   </div>
@@ -141,6 +141,9 @@ footer a{color:var(--teal);text-decoration:none;font-weight:600}
       <div class="card"><div class="ic">⭐</div><h3>আচরণ স্কোর</h3><p>লেজার ইতিহাস থেকে প্রত্যেক কাস্টমারের স্কোর (০–১০০) — ভালো, মোটামুটি না দেরি করে — নামের পাশে চিপ আর বিস্তারিতে ব্যাখ্যাসহ।</p></div>
       <div class="card"><div class="ic">🧮</div><h3>দিনের হিসাব</h3><p>দিন শেষে মেলান — আজকের বাকি, ক্যাশ/বিকাশ/নগদ জমা, খরচ আর ক্যাশে পাওয়ার কথা; গুনে-পাওয়া ক্যাশ লিখলেই মিলেছে না কম/বেশি দেখায়।</p></div>
       <div class="card"><div class="ic">🔳</div><h3>QR হিসাব কার্ড</h3><p>প্রত্যেক কাস্টমারের QR কার্ড — শেয়ার করা যায়; দোকানদার হোম থেকে স্ক্যান করলেই ওই কাস্টমারের হিসাব খুলবে।</p></div>
+      <div class="card"><div class="ic">📩</div><h3>কাস্টমারের জমা অনুরোধ</h3><p>কাস্টমার বিকাশ/নগদে টাকা পাঠিয়ে অ্যাপ থেকে "জমা দিলাম" অনুরোধ পাঠায়, দোকানদার এক চাপে অনুমোদন করলেই জমা হয়ে যায়।</p></div>
+      <div class="card"><div class="ic">👥</div><h3>কর্মচারী অ্যাকাউন্ট</h3><p>দোকানের কর্মচারী নিজের লগইনে বাকি-জমা এন্ট্রি দিতে পারে, মালিক দেখতে পায় কে কোন এন্ট্রি দিল — কর্মচারী কোনো এন্ট্রি মুছতে পারে না।</p></div>
+      <div class="card"><div class="ic">🏬</div><h3>এক লগইনে একাধিক দোকান</h3><p>দুই-তিনটা ব্রাঞ্চ হোক বা আলাদা আলাদা ব্যবসা — প্রতিটার আলাদা দোকান কোড, আলাদা হিসাব, আলাদা ভেরিফাইড ব্যাজ, সব এক লগইনেই।</p></div>
       <div class="card"><div class="ic">☁️</div><h3>Google Drive ব্যাকআপ</h3><p>নিজের জিমেইল বেছে কানেক্ট করুন — ব্যাকআপ যাবে শুধু আপনার নিজের Drive-এ। প্রতিদিন রাত ১২টায় অটো-ব্যাকআপ।</p></div>
       <div class="card"><div class="ic">🔄</div><h3>ফোর্স অটো-আপডেট</h3><p>নতুন সংস্করণ এলে অ্যাপ আপডেট চাইবে — আপডেট না করলে অ্যাপ চলবে না, তাই কেউ নতুন ফিচার মিস করবে না। আপডেট অ্যাপের ভিতরেই হয়।</p></div>
     </div>
@@ -185,7 +188,7 @@ footer a{color:var(--teal);text-decoration:none;font-weight:600}
     <div class="dl">
       <h2>এখনই শুরু করুন</h2>
       <p>বিনামূল্যে — Android ফোনে চলে</p>
-      <a class="btn" href="https://github.com/codewithriyad/hisab-ghor/releases/latest/download/hisab-ghor-release.apk">⬇ APK ডাউনলোড করুন<small>v1.3.2 • Android</small></a>
+      <a class="btn" href="https://github.com/codewithriyad/hisab-ghor/releases/latest/download/hisab-ghor-release.apk">⬇ APK ডাউনলোড করুন<small>v1.3.5 • Android</small></a>
       <a class="link" href="https://github.com/codewithriyad/hisab-ghor/releases">সব রিলিজ দেখুন →</a>
     </div>
   </section>
