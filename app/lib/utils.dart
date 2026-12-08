@@ -33,6 +33,24 @@ String taka(num amount) {
 String bnDate(DateTime d) =>
     bn('${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}');
 
+/// ব্যালেন্স দেখানোর লেবেল + অঙ্ক — ঋণাত্মক ব্যালেন্স মানে
+/// কাস্টমারের অগ্রিম: লেবেল বদলে অগ্রিমেরটা, অঙ্ক প্লাসে।
+/// ব্যালেন্স ০ বা ধনাত্মক হলে আগের মতোই বাকির লেবেল।
+({String label, double amount, bool advance}) balanceLabel(
+  double balance, {
+  required String dueLabel,
+  required String advanceLabel,
+}) =>
+    balance < 0
+        ? (label: advanceLabel, amount: -balance, advance: true)
+        : (label: dueLabel, amount: balance, advance: false);
+
+/// দোকানের মোট বাকি — শুধু যাদের বাকি আছে তাদের যোগফল।
+/// কারো অগ্রিম অন্যের বাকি থেকে বাদ যাবে না, আর মোট
+/// কখনো ঋণাত্মক হবে না।
+double totalDueOf(Iterable<double> balances) =>
+    balances.where((b) => b > 0).fold(0.0, (s, b) => s + b);
+
 String isoDate(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 

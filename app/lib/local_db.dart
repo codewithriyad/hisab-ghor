@@ -22,24 +22,30 @@ class LocalDb {
     final dir = await getDatabasesPath();
     _db = await openDatabase(
       p.join(dir, 'hisab_ghor.db'),
-      version: 8,
+      version: 9,
       onCreate: (db, _) async {
         await db.execute('''
           CREATE TABLE users(id TEXT PRIMARY KEY, name TEXT, phone TEXT,
-            role TEXT, shopkeeper_id TEXT, shop_name TEXT, shop_code TEXT, shop_address TEXT, address TEXT, pin_hash TEXT,
+            role TEXT, shopkeeper_id TEXT, shop_id TEXT, is_approved INTEGER DEFAULT 1, is_blocked INTEGER DEFAULT 0,
+            shop_name TEXT, shop_code TEXT, shop_address TEXT, address TEXT, pin_hash TEXT,
             is_verified INTEGER DEFAULT 0, verified_at TEXT, created_at TEXT, usage_streak_start TEXT, photo_url TEXT)''');
         await db.execute('''
           CREATE TABLE ledger(id TEXT PRIMARY KEY, customer_id TEXT,
-            customer_name TEXT, type TEXT, amount REAL, date TEXT,
-            note TEXT, created_by TEXT, payment_method TEXT, has_proof INTEGER DEFAULT 0,
+            customer_name TEXT, shop_id TEXT, type TEXT, amount REAL, date TEXT,
+            note TEXT, created_by TEXT, created_by_name TEXT,
+            payment_method TEXT, trx_id TEXT, has_proof INTEGER DEFAULT 0,
             pending_sync INTEGER DEFAULT 0,
             updated_at TEXT)''');
         await db.execute('''
           CREATE TABLE queue(id INTEGER PRIMARY KEY AUTOINCREMENT,
             op TEXT, payload TEXT, created_at TEXT)''');
         await db.execute('''
-          CREATE TABLE expenses(id TEXT PRIMARY KEY, amount REAL,
+          CREATE TABLE expenses(id TEXT PRIMARY KEY, shop_id TEXT, amount REAL,
             note TEXT, category TEXT, date TEXT, created_at TEXT)''');
+        await db.execute('''
+          CREATE TABLE shops(id TEXT PRIMARY KEY, owner_id TEXT, name TEXT,
+            address TEXT, code TEXT, is_verified INTEGER DEFAULT 0,
+            verified_at TEXT, usage_streak_start TEXT, created_at TEXT)''');
       },
       // v1 → v2: লেজারে জমার মাধ্যমের কলাম + খরচের খাতার টেবিল।
       // v2 → v3: users টেবিলে দোকানের ঠিকানার কলাম।
@@ -48,6 +54,8 @@ class LocalDb {
       // v5 → v6: users টেবিলে দোকান কোডের কলাম।
       // v6 → v7: users টেবিলে ভেরিফাইড ব্যাজের কলাম।
       // v7 → v8: users টেবিলে প্রোফাইল ছবির URL-এর কলাম।
+      // v8 → v9: একাধিক দোকান + কর্মচারী — users-এ shop_id/অনুমোদন,
+      // ledger/expenses-এ shop_id, shops টেবিল, এন্ট্রি-দাতার নাম, TrxID।
       onUpgrade: (db, oldVersion, _) async {
         if (oldVersion < 2) {
           await db.execute('ALTER TABLE ledger ADD COLUMN payment_method TEXT');
@@ -76,6 +84,19 @@ class LocalDb {
         if (oldVersion < 8) {
           await db.execute('ALTER TABLE users ADD COLUMN photo_url TEXT');
         }
+        if (oldVersion < 9) {
+          await db.execute('ALTER TABLE users ADD COLUMN shop_id TEXT');
+          await db.execute('ALTER TABLE users ADD COLUMN is_approved INTEGER DEFAULT 1');
+          await db.execute('ALTER TABLE users ADD COLUMN is_blocked INTEGER DEFAULT 0');
+          await db.execute('ALTER TABLE ledger ADD COLUMN shop_id TEXT');
+          await db.execute('ALTER TABLE ledger ADD COLUMN created_by_name TEXT');
+          await db.execute('ALTER TABLE ledger ADD COLUMN trx_id TEXT');
+          await db.execute('ALTER TABLE expenses ADD COLUMN shop_id TEXT');
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS shops(id TEXT PRIMARY KEY, owner_id TEXT, name TEXT,
+              address TEXT, code TEXT, is_verified INTEGER DEFAULT 0,
+              verified_at TEXT, usage_streak_start TEXT, created_at TEXT)''');
+        }
       },
     );
     return _db!;
@@ -102,15 +123,31 @@ class LocalDb {
     await batch.commit(noResult: true);
   }
 
-  static Future<List<AppUser>> customersFor(AppUser me) async {
+  /// চলতি দোকানের কাস্টমার (অফলাইন ক্যাশ) — দোকান বদলালে আগের
+  /// দোকানের কাস্টমার মিশবে না। পুরনো ক্যাশে shop_id না থাকলে
+  /// (আপডেটের পর প্রথম সিঙ্কের আগে) চলতি দোকানেরই ধরা হয়।
+  static Future<List<AppUser>> customersFor(AppUser me, {String? shopId}) async {
     final d = await db;
     if (me.isOwner) {
       final rows = await d.query('users', where: 'role = ?', whereArgs: ['customer'], orderBy: 'name');
       return rows.map(AppUser.fromDb).toList();
     }
     if (me.isShopkeeper) {
-      final rows = await d.query('users',
-          where: 'role = ? AND shopkeeper_id = ?', whereArgs: ['customer', me.id], orderBy: 'name');
+      final rows = shopId == null
+          ? await d.query('users',
+              where: 'role = ? AND shopkeeper_id = ?', whereArgs: ['customer', me.id], orderBy: 'name')
+          : await d.query('users',
+              where: 'role = ? AND shopkeeper_id = ? AND (shop_id = ? OR shop_id IS NULL)',
+              whereArgs: ['customer', me.id, shopId], orderBy: 'name');
+      return rows.map(AppUser.fromDb).toList();
+    }
+    if (me.isEmployee) {
+      final rows = me.shopId == null
+          ? await d.query('users',
+              where: 'role = ? AND shopkeeper_id = ?', whereArgs: ['customer', me.shopkeeperId], orderBy: 'name')
+          : await d.query('users',
+              where: 'role = ? AND (shop_id = ? OR shop_id IS NULL)',
+              whereArgs: ['customer', me.shopId], orderBy: 'name');
       return rows.map(AppUser.fromDb).toList();
     }
     return [me];
@@ -123,16 +160,18 @@ class LocalDb {
   }
 
   /// কাস্টমার রোলে সবসময় নিজের id দিয়ে ফিল্টার — অন্যের ডাটা দেখার
-  /// কোনো পথ নেই। দোকানদার শুধু নিজের দোকানের কাস্টমার দেখে।
-  static Future<List<LedgerEntry>> ledgerFor(AppUser me, {String? customerId}) async {
+  /// কোনো পথ নেই। দোকানদার চলতি দোকানের, কর্মচারী নিজের দোকানের
+  /// কাস্টমারের এন্ট্রি দেখে (ক্যাশ দোকান অনুযায়ী আলাদা)।
+  static Future<List<LedgerEntry>> ledgerFor(AppUser me,
+      {String? customerId, String? shopId}) async {
     final d = await db;
     String? cid = customerId;
     if (me.isCustomer) cid = me.id; // জোর করে নিজের id
     List<Map<String, dynamic>> rows;
     if (cid != null) {
       rows = await d.query('ledger', where: 'customer_id = ?', whereArgs: [cid], orderBy: 'date DESC, rowid DESC');
-    } else if (me.isShopkeeper) {
-      final custs = await customersFor(me);
+    } else if (me.isShopkeeper || me.isEmployee) {
+      final custs = await customersFor(me, shopId: shopId);
       if (custs.isEmpty) return [];
       final ids = custs.map((c) => c.id).toList();
       rows = await d.query('ledger',
@@ -146,57 +185,111 @@ class LocalDb {
         })).toList();
   }
 
-  static Future<void> replaceLedger(List<LedgerEntry> entries) async {
+  static Map<String, dynamic> _ledgerRow(LedgerEntry e) => {
+        'id': e.id, 'customer_id': e.customerId, 'customer_name': e.customerName,
+        'shop_id': e.shopId,
+        'type': e.type, 'amount': e.amount, 'date': e.date, 'note': e.note,
+        'created_by': e.createdBy, 'created_by_name': e.createdByName,
+        'payment_method': e.paymentMethod, 'trx_id': e.trxId,
+        'has_proof': e.hasProof ? 1 : 0,
+        'pending_sync': e.pendingSync ? 1 : 0,
+        'updated_at': DateTime.now().toIso8601String(),
+      };
+
+  /// লেজার ক্যাশ বদলে দাও — shopId দিলে শুধু ওই দোকানের ক্যাশ
+  /// বদলায় (অন্য দোকানের ক্যাশ/পেন্ডিং এন্ট্রি ছোঁয়া হয় না);
+  /// না দিলে পুরোটা (মালিক/কাস্টমার/রিস্টোর)।
+  static Future<void> replaceLedger(List<LedgerEntry> entries,
+      {String? shopId}) async {
     final d = await db;
     await d.transaction((txn) async {
-      await txn.delete('ledger', where: 'pending_sync = 0');
+      if (shopId == null) {
+        await txn.delete('ledger', where: 'pending_sync = 0');
+      } else {
+        await txn.delete('ledger',
+            where: 'pending_sync = 0 AND (shop_id = ? OR shop_id IS NULL)',
+            whereArgs: [shopId]);
+      }
       for (final e in entries) {
-        await txn.insert('ledger', {
-          'id': e.id, 'customer_id': e.customerId, 'customer_name': e.customerName,
-          'type': e.type, 'amount': e.amount, 'date': e.date, 'note': e.note,
-          'created_by': e.createdBy, 'payment_method': e.paymentMethod,
-          'has_proof': e.hasProof ? 1 : 0,
-          'pending_sync': 0,
-          'updated_at': DateTime.now().toIso8601String(),
-        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        await txn.insert('ledger', _ledgerRow(e),
+            conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
+
+  /// এক কাস্টমারের এন্ট্রি ক্যাশে বসাও — অন্য কাস্টমারের ক্যাশ
+  /// ছোঁয়া হবে না। (আগে বিস্তারিতে ঢুকলেই replaceLedger সবার
+  /// ক্যাশ মুছে দিত, তালিকায় বাকি থাকলেও "পরিশোধ" ব্যাজ আসত।)
+  static Future<void> replaceLedgerForCustomer(
+      String customerId, List<LedgerEntry> entries) async {
+    final d = await db;
+    await d.transaction((txn) async {
+      await txn.delete('ledger',
+          where: 'customer_id = ? AND pending_sync = 0',
+          whereArgs: [customerId]);
+      for (final e in entries) {
+        await txn.insert('ledger', _ledgerRow(e),
+            conflictAlgorithm: ConflictAlgorithm.replace);
       }
     });
   }
 
   static Future<void> insertLedgerLocal(LedgerEntry e) async {
     final d = await db;
-    await d.insert('ledger', {
-      'id': e.id, 'customer_id': e.customerId, 'customer_name': e.customerName,
-      'type': e.type, 'amount': e.amount, 'date': e.date, 'note': e.note,
-      'created_by': e.createdBy, 'payment_method': e.paymentMethod,
-      'has_proof': e.hasProof ? 1 : 0,
-      'pending_sync': e.pendingSync ? 1 : 0,
-      'updated_at': DateTime.now().toIso8601String(),
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await d.insert('ledger', _ledgerRow(e),
+        conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
-  /// খরচের খাতা — শুধু দোকানদারের নিজের খরচের অফলাইন ক্যাশ।
-  static Future<List<Expense>> expensesLocal() async {
+  /// খরচের খাতা — চলতি দোকানের খরচের অফলাইন ক্যাশ।
+  static Future<List<Expense>> expensesLocal({String? shopId}) async {
     final d = await db;
-    final rows = await d.query('expenses', orderBy: 'date DESC, rowid DESC');
+    final rows = shopId == null
+        ? await d.query('expenses', orderBy: 'date DESC, rowid DESC')
+        : await d.query('expenses',
+            where: 'shop_id = ? OR shop_id IS NULL',
+            whereArgs: [shopId],
+            orderBy: 'date DESC, rowid DESC');
     return rows.map((m) => Expense.fromJson({
-          'id': m['id'], 'amount': m['amount'], 'note': m['note'],
-          'category': m['category'], 'date': m['date'],
+          'id': m['id'], 'shop_id': m['shop_id'], 'amount': m['amount'],
+          'note': m['note'], 'category': m['category'], 'date': m['date'],
         })).toList();
   }
 
-  static Future<void> replaceExpenses(List<Expense> items) async {
+  static Future<void> replaceExpenses(List<Expense> items,
+      {String? shopId}) async {
     final d = await db;
     await d.transaction((txn) async {
-      await txn.delete('expenses');
+      if (shopId == null) {
+        await txn.delete('expenses');
+      } else {
+        await txn.delete('expenses',
+            where: 'shop_id = ? OR shop_id IS NULL', whereArgs: [shopId]);
+      }
       for (final e in items) {
         await txn.insert('expenses', {
-          'id': e.id, 'amount': e.amount, 'note': e.note,
-          'category': e.category, 'date': e.date,
+          'id': e.id, 'shop_id': e.shopId ?? shopId, 'amount': e.amount,
+          'note': e.note, 'category': e.category, 'date': e.date,
           'created_at': DateTime.now().toIso8601String(),
         }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
     });
+  }
+
+  /// দোকানসমূহের ক্যাশ — অফলাইনে দোকান বদলানো/নাম-কোড দেখাতে।
+  static Future<void> saveShops(List<Shop> shops) async {
+    final d = await db;
+    final batch = d.batch();
+    for (final s in shops) {
+      batch.insert('shops', s.toDb(),
+          conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+    await batch.commit(noResult: true);
+  }
+
+  static Future<List<Shop>> shopsLocal() async {
+    final d = await db;
+    final rows = await d.query('shops', orderBy: 'created_at, id');
+    return rows.map(Shop.fromDb).toList();
   }
 
   static Future<void> deleteExpenseLocal(String id) async {

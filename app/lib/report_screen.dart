@@ -49,12 +49,12 @@ class _ReportScreenState extends State<ReportScreen> {
   }
 
   Future<void> _load() async {
-    final local = await LocalDb.ledgerFor(widget.me);
+    final local = await LocalDb.ledgerFor(widget.me, shopId: widget.api.currentShopId);
     if (mounted) setState(() { _all = local; _loading = false; });
     try {
       final fromServer = await widget.api.listLedger();
-      await LocalDb.replaceLedger(fromServer);
-      final fresh = await LocalDb.ledgerFor(widget.me);
+      await LocalDb.replaceLedger(fromServer, shopId: widget.api.currentShopId);
+      final fresh = await LocalDb.ledgerFor(widget.me, shopId: widget.api.currentShopId);
       if (mounted) setState(() => _all = fresh);
     } catch (_) {/* অফলাইন — ক্যাশই দেখাও */}
   }
@@ -82,7 +82,10 @@ class _ReportScreenState extends State<ReportScreen> {
     buf.writeln(_periodLabel);
     buf.writeln('${Lang.t('total_baki')}: ${taka(totals.totalBaki)}');
     buf.writeln('${Lang.t('total_joma')}: ${taka(totals.totalJoma)}');
-    buf.writeln('${Lang.t('net')}: ${taka(totals.balance)}');
+    // নিট ঋণাত্মক হলে (জমা বেশি) "অগ্রিম: ৳X" প্লাস অঙ্কে।
+    final net = balanceLabel(totals.balance,
+        dueLabel: Lang.t('net'), advanceLabel: Lang.t('advance'));
+    buf.writeln('${net.label}: ${taka(net.amount)}');
     buf.writeln(Lang.t('total_transactions').replaceAll('{count}', bn('${entries.length}')));
     if (!widget.me.isCustomer) {
       final names = byCustomer.keys.toList()..sort();
@@ -111,6 +114,9 @@ class _ReportScreenState extends State<ReportScreen> {
   Widget build(BuildContext context) {
     final entries = _periodEntries;
     final totals = Totals.fromEntries(entries);
+    // নিট ঋণাত্মক হলে (জমা বেশি) কার্ডে "অগ্রিম" প্লাস অঙ্কে সবুজ।
+    final net = balanceLabel(totals.balance,
+        dueLabel: Lang.t('net'), advanceLabel: Lang.t('advance'));
     // কাস্টমার অনুযায়ী ভাগ (দোকানদারের জন্য)।
     final byCustomer = <String, List<LedgerEntry>>{};
     for (final e in entries) {
@@ -224,7 +230,9 @@ class _ReportScreenState extends State<ReportScreen> {
             const SizedBox(width: 10),
             Expanded(child: _card(Lang.t('total_joma'), totals.totalJoma, Colors.green)),
             const SizedBox(width: 10),
-            Expanded(child: _card(Lang.t('net'), totals.balance, Colors.orange)),
+            Expanded(
+                child: _card(net.label, net.amount,
+                    net.advance ? Colors.green : Colors.orange)),
           ]),
           ),
         ),

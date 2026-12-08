@@ -332,6 +332,20 @@ class Lang {
       'bn': 'বাকি আছে',
       'en': 'Still due',
     },
+    // বাকির চেয়ে বেশি জমা হলে সেটা কাস্টমারের অগ্রিম —
+    // মাইনাস নয়, প্লাস অঙ্কে অগ্রিম লেবেলে দেখায়।
+    'advance_due': {
+      'bn': 'অগ্রিম আছে',
+      'en': 'Advance',
+    },
+    'advance': {
+      'bn': 'অগ্রিম',
+      'en': 'Advance',
+    },
+    'advance_amount': {
+      'bn': 'অগ্রিম {amount}',
+      'en': 'Advance {amount}',
+    },
     'all_months': {
       'bn': 'সব মাস',
       'en': 'All months',
@@ -1156,6 +1170,10 @@ class Lang {
       'bn': 'জমার পরের বাকি: {amount}',
       'en': 'Balance after payment: {amount}',
     },
+    'receipt_advance': {
+      'bn': 'জমার পরের অগ্রিম: {amount}',
+      'en': 'Advance after payment: {amount}',
+    },
     'share_receipt': {
       'bn': 'শেয়ার করুন',
       'en': 'Share',
@@ -1171,6 +1189,10 @@ class Lang {
     'receipt_share_text': {
       'bn': 'জমার রসিদ — {shop}\nকাস্টমার: {name}\nজমা: {amount} ({method})\nতারিখ: {date}\nজমার পরের বাকি: {balance}',
       'en': 'Payment receipt — {shop}\nCustomer: {name}\nPaid: {amount} ({method})\nDate: {date}\nBalance after payment: {balance}',
+    },
+    'receipt_share_text_advance': {
+      'bn': 'জমার রসিদ — {shop}\nকাস্টমার: {name}\nজমা: {amount} ({method})\nতারিখ: {date}\nজমার পরের অগ্রিম: {balance}',
+      'en': 'Payment receipt — {shop}\nCustomer: {name}\nPaid: {amount} ({method})\nDate: {date}\nAdvance after payment: {balance}',
     },
     'receipt_pdf_subject': {
       'bn': 'জমার রসিদ — {name}',
@@ -1430,6 +1452,10 @@ class Lang {
       'bn': 'আজ ক্যাশে পাওয়ার কথা',
       'en': 'Cash expected today',
     },
+    'day_cash_short': {
+      'bn': 'আজ ক্যাশে ঘাটতি',
+      'en': 'Cash short today',
+    },
     'day_counted_cash': {
       'bn': 'গুনে কত ক্যাশ আছে',
       'en': 'Cash counted in hand',
@@ -1535,6 +1561,10 @@ class Lang {
       'bn': 'আপনার বাকি',
       'en': 'Your due',
     },
+    'your_advance': {
+      'bn': 'আপনার অগ্রিম',
+      'en': 'Your advance',
+    },
     // ----- প্রোফাইল ছবি (v1.3.3) -----
     'change_photo': {
       'bn': 'ছবি বদলান',
@@ -1579,6 +1609,201 @@ class Lang {
     'photo_remove_confirm': {
       'bn': 'প্রোফাইল ছবি সরিয়ে ফেলবেন?',
       'en': 'Remove your profile photo?',
+    },
+    // ----- কর্মচারী -----
+    'employee': {
+      'bn': 'কর্মচারী',
+      'en': 'Employee',
+    },
+    'role_employee': {
+      'bn': 'কর্মচারী',
+      'en': 'Employee',
+    },
+    'employee_register_hint': {
+      'bn': 'যে দোকানে কাজ করবেন, সেই দোকানের কোড দিন। দোকানদার অনুমোদন দিলে লগইন করতে পারবেন।',
+      'en': 'Enter the code of the shop you will work at. You can log in after the shopkeeper approves.',
+    },
+    'pending_approval_title': {
+      'bn': 'অনুমোদনের অপেক্ষায়',
+      'en': 'Waiting for approval',
+    },
+    'employees_section': {
+      'bn': 'কর্মচারী',
+      'en': 'Employees',
+    },
+    'employees_none': {
+      'bn': 'এখনো কোনো কর্মচারী নেই। কর্মচারী নিজে অ্যাপে রেজিস্টার করে দোকান কোড দিলে এখানে আসবে।',
+      'en': 'No employees yet. When an employee registers with your shop code, they will appear here.',
+    },
+    'employee_pending': {
+      'bn': 'অনুমোদনের অপেক্ষায়',
+      'en': 'Waiting for approval',
+    },
+    'employee_active': {
+      'bn': 'সক্রিয়',
+      'en': 'Active',
+    },
+    'employee_blocked': {
+      'bn': 'বন্ধ',
+      'en': 'Blocked',
+    },
+    'approve_btn': {
+      'bn': 'অনুমোদন করুন',
+      'en': 'Approve',
+    },
+    'unapprove_btn': {
+      'bn': 'অনুমোদন তুলুন',
+      'en': 'Remove approval',
+    },
+    'block_btn': {
+      'bn': 'বন্ধ করুন',
+      'en': 'Block',
+    },
+    'unblock_btn': {
+      'bn': 'চালু করুন',
+      'en': 'Unblock',
+    },
+    'remove_btn': {
+      'bn': 'সরান',
+      'en': 'Remove',
+    },
+    'employee_remove_confirm': {
+      'bn': '{name}-কে কর্মচারী থেকে সরিয়ে ফেলবেন? তার দেওয়া এন্ট্রি থেকে যাবে।',
+      'en': 'Remove {name} as an employee? Entries they made will stay.',
+    },
+    'employee_approved_msg': {
+      'bn': '{name} অনুমোদন পেয়েছেন — এখন লগইন করতে পারবেন',
+      'en': '{name} is approved — they can log in now',
+    },
+    'employee_waiting_count': {
+      'bn': '{count} জন কর্মচারী অনুমোদনের অপেক্ষায়',
+      'en': '{count} employee(s) waiting for approval',
+    },
+    'entry_by': {
+      'bn': 'এন্ট্রি দিয়েছেন: {name}',
+      'en': 'Entry by: {name}',
+    },
+    // ----- একাধিক দোকান -----
+    'shops_section': {
+      'bn': 'আমার দোকানসমূহ',
+      'en': 'My shops',
+    },
+    'add_shop': {
+      'bn': 'নতুন দোকান যোগ করুন',
+      'en': 'Add a new shop',
+    },
+    'edit_shop': {
+      'bn': 'দোকান বদলান',
+      'en': 'Edit shop',
+    },
+    'current_shop': {
+      'bn': 'চলতি দোকান',
+      'en': 'Current shop',
+    },
+    'switch_shop': {
+      'bn': 'দোকান বদলান',
+      'en': 'Switch shop',
+    },
+    'shop_added': {
+      'bn': 'নতুন দোকান যোগ হয়েছে — কোড {code}',
+      'en': 'New shop added — code {code}',
+    },
+    'shop_saved': {
+      'bn': 'দোকানের তথ্য সংরক্ষণ হয়েছে',
+      'en': 'Shop saved',
+    },
+    'shop_customers_count': {
+      'bn': '{count} জন গ্রাহক',
+      'en': '{count} customer(s)',
+    },
+    'your_shop': {
+      'bn': 'আপনার দোকান',
+      'en': 'Your shop',
+    },
+    // ----- জমা অনুরোধ -----
+    'joma_req_title': {
+      'bn': 'জমা অনুরোধ',
+      'en': 'Payment requests',
+    },
+    'joma_req_send': {
+      'bn': 'জমা দিলাম — অনুরোধ পাঠান',
+      'en': 'I paid — send request',
+    },
+    'joma_req_how': {
+      'bn': 'কীভাবে জমা দিলাম?',
+      'en': 'How did I pay?',
+    },
+    'joma_req_trxid': {
+      'bn': 'TrxID (থাকলে দিন)',
+      'en': 'TrxID (if any)',
+    },
+    'joma_req_sent': {
+      'bn': 'অনুরোধ পাঠানো হয়েছে — দোকানদার অনুমোদন করলেই জমা হয়ে যাবে',
+      'en': 'Request sent — it will be added once the shopkeeper approves',
+    },
+    'joma_req_offline': {
+      'bn': 'ইন্টারনেট নেই — জমা অনুরোধ পাঠাতে ইন্টারনেট লাগবে, পরে আবার চেষ্টা করুন',
+      'en': 'No internet — sending a payment request needs internet, try again later',
+    },
+    'joma_req_pending': {
+      'bn': 'অপেক্ষমাণ',
+      'en': 'Pending',
+    },
+    'joma_req_approved': {
+      'bn': 'অনুমোদিত',
+      'en': 'Approved',
+    },
+    'joma_req_rejected': {
+      'bn': 'বাতিল',
+      'en': 'Rejected',
+    },
+    'joma_req_my': {
+      'bn': 'আমার জমা অনুরোধ',
+      'en': 'My payment requests',
+    },
+    'joma_req_none': {
+      'bn': 'কোনো জমা অনুরোধ নেই',
+      'en': 'No payment requests',
+    },
+    'joma_req_waiting_count': {
+      'bn': '{count}টি জমা অনুরোধ অপেক্ষমাণ',
+      'en': '{count} payment request(s) pending',
+    },
+    'joma_req_reject': {
+      'bn': 'বাতিল করুন',
+      'en': 'Reject',
+    },
+    'joma_req_approved_msg': {
+      'bn': 'অনুমোদন হয়েছে — জমা এন্ট্রি হয়ে গেছে',
+      'en': 'Approved — payment entry added',
+    },
+    'joma_req_rejected_msg': {
+      'bn': 'অনুরোধ বাতিল করা হয়েছে',
+      'en': 'Request rejected',
+    },
+    'notify_joma_req_title': {
+      'bn': 'নতুন জমা অনুরোধ',
+      'en': 'New payment request',
+    },
+    'notify_joma_req_body': {
+      'bn': '{name} {amount} জমার অনুরোধ পাঠিয়েছেন — অনুমোদন করুন',
+      'en': '{name} sent a payment request of {amount} — please approve',
+    },
+    'notify_joma_decided_title': {
+      'bn': 'জমা অনুরোধের সিদ্ধান্ত',
+      'en': 'Payment request update',
+    },
+    'notify_joma_approved_body': {
+      'bn': 'আপনার {amount} জমা অনুমোদন হয়েছে',
+      'en': 'Your payment of {amount} was approved',
+    },
+    'notify_joma_rejected_body': {
+      'bn': 'আপনার {amount} জমার অনুরোধ বাতিল করা হয়েছে',
+      'en': 'Your payment request of {amount} was rejected',
+    },
+    'ok': {
+      'bn': 'ঠিক আছে',
+      'en': 'OK',
     },
   };
 }

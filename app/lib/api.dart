@@ -33,6 +33,15 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+/// কর্মচারী রেজিস্টার করেছে কিন্তু দোকানদারের অনুমোদন এখনো
+/// পায়নি — লগইন হয়নি, পরিষ্কার বাংলা বার্তা দেখাতে হবে।
+class PendingApprovalException implements Exception {
+  final String message;
+  PendingApprovalException(this.message);
+  @override
+  String toString() => message;
+}
+
 class ApiClient {
   static const defaultServerUrl = 'https://hisabghor.swaptechbd.com/api';
   static const _kToken = 'jwt_token';
@@ -42,6 +51,12 @@ class ApiClient {
   String? token;
   AppUser? me;
 
+  /// দোকানদারের চলতি দোকান — সব তালিকা/হিসাব এই দোকানের।
+  /// ব্যবহারকারী অনুযায়ী সেভ থাকে, লগইন থাকলে মনে থাকে।
+  String? currentShopId;
+
+  static String _shopPrefKey(String userId) => 'current_shop_id_$userId';
+
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     // সার্ভার URL সবসময় একটাই — আগের কোনো কাস্টম URL থাকলে মুছে দাও।
@@ -50,6 +65,18 @@ class ApiClient {
     token = p.getString(_kToken);
     final u = p.getString(_kUser);
     if (u != null) me = AppUser.fromJson(jsonDecode(u));
+    currentShopId = me == null ? null : p.getString(_shopPrefKey(me!.id));
+  }
+
+  Future<void> setCurrentShop(String? shopId) async {
+    currentShopId = shopId;
+    final p = await SharedPreferences.getInstance();
+    if (me == null) return;
+    if (shopId == null) {
+      await p.remove(_shopPrefKey(me!.id));
+    } else {
+      await p.setString(_shopPrefKey(me!.id), shopId);
+    }
   }
 
   Future<void> saveSession(String t, AppUser user) async {
@@ -58,6 +85,7 @@ class ApiClient {
     me = user;
     await p.setString(_kToken, t);
     await p.setString(_kUser, jsonEncode(user.toJson()));
+    currentShopId = p.getString(_shopPrefKey(user.id));
   }
 
   /// লগইন করা ইউজারের তথ্য আপডেট (টোকেন ছোঁয়া হয় না) —
@@ -170,9 +198,23 @@ class ApiClient {
     }
   }
 
-  /// PDF হেডারের দোকানের তথ্য — দোকানদারের নিজের, কাস্টমারের
-  /// ক্ষেত্রে তার দোকানের (নিজের দোকানটাই — কোনো তালিকা নয়)।
+  /// PDF হেডারের দোকানের তথ্য — চলতি দোকানের (দোকানদার), কাস্টমার/
+  /// কর্মচারীর ক্ষেত্রে তার নিজের দোকানের (কোনো তালিকা নয়)।
   Future<({String name, String phone, String address, bool verified})> shopHeader(AppUser me) async {
+    if (me.isShopkeeper && currentShopId != null) {
+      try {
+        final res = await _req('GET', '/my-shop?shop_id=$currentShopId');
+        final s = res['shop'];
+        if (s is Map<String, dynamic>) {
+          return (
+            name: '${s['shop_name'] ?? s['name'] ?? ''}',
+            phone: '${s['phone'] ?? me.phone}',
+            address: '${s['shop_address'] ?? ''}',
+            verified: s['is_verified'] == true,
+          );
+        }
+      } catch (_) {}
+    }
     if (me.isShopkeeper || me.isOwner) {
       return (name: me.shopName ?? me.name, phone: me.phone, address: me.shopAddress ?? '', verified: me.isVerified);
     }
@@ -211,6 +253,7 @@ class ApiClient {
     final p = await SharedPreferences.getInstance();
     token = null;
     me = null;
+    currentShopId = null;
     await p.remove(_kToken);
     await p.remove(_kUser);
   }
@@ -256,8 +299,10 @@ class ApiClient {
     return user;
   }
 
-  /// নিজে নিজে অ্যাকাউন্ট খোলা (পাবলিক) — সফল হলে সাথে সাথে লগইন হয়।
-  /// কাস্টমার দোকান কোড (HG-XXXX) দিয়ে দোকানে যুক্ত হয়।
+  /// নিজে নিজে অ্যাকাউন্ট খোলা (পাবলিক) — দোকানদার/কাস্টমার সফল
+  /// হলে সাথে সাথে লগইন হয়। কাস্টমার/কর্মচারী দোকান কোড
+  /// (HG-XXXX) দিয়ে দোকানে যুক্ত হয়; কর্মচারীর ক্ষেত্রে দোকানদারের
+  /// অনুমোদন লাগে — তখন PendingApprovalException (লগইন হয় না)।
   Future<AppUser> register({
     required String name,
     required String phone,
@@ -272,6 +317,9 @@ class ApiClient {
       if (shopName != null) 'shop_name': shopName,
       if (shopCode != null) 'shop_code': shopCode,
     });
+    if (res['pending_approval'] == true) {
+      throw PendingApprovalException('${res['message'] ?? ''}');
+    }
     final user = AppUser.fromJson(res['user']);
     await saveSession('${res['token']}', user);
     return user;
@@ -289,18 +337,32 @@ class ApiClient {
     }
   }
 
+  /// চলতি দোকানের query — দোকানদারই শুধু পাঠায়; কর্মচারী/কাস্টমারের
+  /// দোকান সার্ভার নিজেই জানে। না পাঠালে সার্ভার প্রথম দোকান ধরে।
+  String get _shopQuery =>
+      (me?.isShopkeeper == true && currentShopId != null)
+          ? 'shop_id=$currentShopId'
+          : '';
+
   Future<List<AppUser>> listUsers() async {
-    final res = await _req('GET', '/users');
+    final q = _shopQuery;
+    final res = await _req('GET', '/users${q.isEmpty ? '' : '?$q'}');
     return (res['users'] as List).map((e) => AppUser.fromJson(e)).toList();
   }
 
   Future<List<AppUser>> listCustomers() async {
-    final res = await _req('GET', '/customers');
+    final q = _shopQuery;
+    final res = await _req('GET', '/customers${q.isEmpty ? '' : '?$q'}');
     return (res['customers'] as List).map((e) => AppUser.fromJson(e)).toList();
   }
 
   Future<AppUser> createUser(Map<String, dynamic> body) async {
-    final res = await _req('POST', '/users', body);
+    final b = {...body};
+    // দোকানদার কাস্টমার বানালে চলতি দোকানের কাস্টমার হবে।
+    if (me?.isShopkeeper == true && currentShopId != null && b['shop_id'] == null) {
+      b['shop_id'] = currentShopId;
+    }
+    final res = await _req('POST', '/users', b);
     return AppUser.fromJson(res['user']);
   }
 
@@ -317,14 +379,20 @@ class ApiClient {
   }
 
   Future<List<LedgerEntry>> listLedger({String? customerId}) async {
-    final q = customerId == null ? '' : '?customer_id=$customerId';
-    final res = await _req('GET', '/ledger$q');
+    final parts = [
+      if (customerId != null) 'customer_id=$customerId',
+      if (customerId == null && _shopQuery.isNotEmpty) _shopQuery,
+    ];
+    final res = await _req('GET', '/ledger${parts.isEmpty ? '' : '?${parts.join('&')}'}');
     return (res['entries'] as List).map((e) => LedgerEntry.fromJson(e)).toList();
   }
 
   Future<Totals> totals({String? customerId}) async {
-    final q = customerId == null ? '' : '?customer_id=$customerId';
-    final res = await _req('GET', '/ledger/totals$q');
+    final parts = [
+      if (customerId != null) 'customer_id=$customerId',
+      if (customerId == null && _shopQuery.isNotEmpty) _shopQuery,
+    ];
+    final res = await _req('GET', '/ledger/totals${parts.isEmpty ? '' : '?${parts.join('&')}'}');
     return Totals.fromJson(res);
   }
 
@@ -341,20 +409,97 @@ class ApiClient {
     await _req('DELETE', '/ledger/$id');
   }
 
-  /// খরচের খাতা (শুধু দোকানদার/মালিক)।
+  /// খরচের খাতা (শুধু দোকানদার/মালিক) — চলতি দোকানের খরচ।
   Future<List<Expense>> listExpenses() async {
-    final res = await _req('GET', '/expenses');
+    final q = _shopQuery;
+    final res = await _req('GET', '/expenses${q.isEmpty ? '' : '?$q'}');
     return (res['expenses'] as List).map((e) => Expense.fromJson(e)).toList();
   }
 
   Future<Expense> createExpense(Map<String, dynamic> body) async {
-    final res = await _req('POST', '/expenses', body);
+    final b = {...body};
+    if (me?.isShopkeeper == true && currentShopId != null && b['shop_id'] == null) {
+      b['shop_id'] = currentShopId;
+    }
+    final res = await _req('POST', '/expenses', b);
     return Expense.fromJson(res['expense']);
   }
 
   Future<void> deleteExpense(String id) async {
     await _req('DELETE', '/expenses/$id');
   }
+
+  // ----- দোকানসমূহ (এক লগইনে একাধিক দোকান/ব্রাঞ্চ/ব্যবসা) -----
+
+  /// নিজের দোকানসমূহ (কাস্টমার/কর্মচারীর ক্ষেত্রে নিজের দোকানটা)।
+  Future<List<Shop>> listShops() async {
+    final res = await _req('GET', '/shops');
+    return (res['shops'] as List).map((e) => Shop.fromJson(e)).toList();
+  }
+
+  /// নতুন দোকান — কোড অটো তৈরি হয়, ভেরিফাইড ছাড়াই শুরু।
+  Future<Shop> createShop(String name, {String? address}) async {
+    final res = await _req('POST', '/shops', {
+      'name': name,
+      if (address != null && address.isNotEmpty) 'address': address,
+    });
+    return Shop.fromJson(res['shop']);
+  }
+
+  Future<Shop> updateShop(String id, Map<String, dynamic> body) async {
+    final res = await _req('PUT', '/shops/$id', body);
+    return Shop.fromJson(res['shop']);
+  }
+
+  // ----- কর্মচারী (দোকানদার অনুমোদন/বন্ধ/সরাতে পারেন) -----
+
+  Future<List<AppUser>> listEmployees() async {
+    final res = await _req('GET', '/employees');
+    return (res['employees'] as List).map((e) => AppUser.fromJson(e)).toList();
+  }
+
+  Future<AppUser> approveEmployee(String id, bool approved) async {
+    final res = await _req('PUT', '/employees/$id/approve', {'approved': approved});
+    return AppUser.fromJson(res['user']);
+  }
+
+  Future<AppUser> blockEmployee(String id, bool blocked) async {
+    final res = await _req('PUT', '/employees/$id/block', {'blocked': blocked});
+    return AppUser.fromJson(res['user']);
+  }
+
+  Future<void> deleteEmployee(String id) async {
+    await _req('DELETE', '/employees/$id');
+  }
+
+  // ----- জমা অনুরোধ -----
+
+  /// কাস্টমার জমা অনুরোধ পাঠায় (অনলাইন লাগবে)।
+  Future<JomaRequest> createJomaRequest(Map<String, dynamic> body) async {
+    final res = await _req('POST', '/joma-requests', body);
+    return JomaRequest.fromJson(res['request']);
+  }
+
+  /// কাস্টমার: নিজের সব অনুরোধ। দোকানদার: অপেক্ষমাণ (সব দোকানের,
+  /// যাতে অন্য দোকানের অনুরোধ চোখ এড়িয়ে না যায়)।
+  Future<List<JomaRequest>> listJomaRequests({bool allShops = true}) async {
+    final q = (me?.isShopkeeper == true && allShops) ? '?all_shops=1' : '';
+    final res = await _req('GET', '/joma-requests$q');
+    return (res['requests'] as List).map((e) => JomaRequest.fromJson(e)).toList();
+  }
+
+  Future<JomaRequest> approveJomaRequest(String id) async {
+    final res = await _req('PUT', '/joma-requests/$id/approve');
+    return JomaRequest.fromJson(res['request']);
+  }
+
+  Future<JomaRequest> rejectJomaRequest(String id) async {
+    final res = await _req('PUT', '/joma-requests/$id/reject');
+    return JomaRequest.fromJson(res['request']);
+  }
+
+  String jomaProofUrl(String requestId) =>
+      '$baseUrl/joma-requests/$requestId/proof';
 
   Future<Map<String, dynamic>> dashboard() async {
     return _req('GET', '/dashboard');
@@ -402,10 +547,24 @@ class SyncService {
     }
     // 2) সার্ভার থেকে টানো (সার্ভার জেতে)
     try {
+      // দোকানদার: আগে দোকানসমূহ — চলতি দোকান ঠিক করে ক্যাশে রাখো,
+      // তারপর চলতি দোকানের কাস্টমার/হিসাব (অন্য দোকানের ক্যাশ থাকে)।
+      String? shopId;
+      if (me.isShopkeeper) {
+        final shops = await api.listShops();
+        await LocalDb.saveShops(shops);
+        if (shops.isNotEmpty &&
+            !shops.any((s) => s.id == api.currentShopId)) {
+          await api.setCurrentShop(shops.first.id);
+        }
+        shopId = api.currentShopId;
+      } else if (me.isEmployee) {
+        shopId = me.shopId;
+      }
       final users = await api.listUsers();
       await LocalDb.saveUsers(users);
       final entries = await api.listLedger();
-      await LocalDb.replaceLedger(entries);
+      await LocalDb.replaceLedger(entries, shopId: shopId);
       return Lang.t('sync_done');
     } catch (e) {
       return Lang.t('sync_offline');

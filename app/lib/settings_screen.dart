@@ -13,6 +13,7 @@ import 'certificate_screen.dart';
 import 'drive_backup.dart';
 import 'lang.dart';
 import 'local_db.dart';
+import 'manage_screens.dart';
 import 'models.dart';
 import 'notify_service.dart';
 import 'profile_photo.dart';
@@ -69,6 +70,101 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // অটো রিমাইন্ডারের দিন (DateTime.weekday: সোম=1..রবি=7) ও সময়।
   Set<int> _remindDays = {5}; // ডিফল্ট: শুক্রবার
   String _remindTime = '09:00';
+  // নিজের দোকানসমূহ (শুধু দোকানদার) — চলতি দোকানের নাম/ঠিকানা/
+  // ব্যাজ এখান থেকেই; প্রতিটা দোকান সম্পূর্ণ আলাদা।
+  List<Shop> _shops = [];
+
+  Shop? get _currentShop {
+    for (final s in _shops) {
+      if (s.id == widget.api.currentShopId) return s;
+    }
+    return _shops.isEmpty ? null : _shops.first;
+  }
+
+  Future<void> _loadShops() async {
+    if (!widget.me.isShopkeeper) return;
+    try {
+      final shops = await widget.api.listShops();
+      await LocalDb.saveShops(shops);
+      if (shops.isNotEmpty &&
+          !shops.any((s) => s.id == widget.api.currentShopId)) {
+        await widget.api.setCurrentShop(shops.first.id);
+      }
+      if (mounted) {
+        setState(() {
+          _shops = shops;
+          final cur = _currentShop;
+          if (cur != null) {
+            _shopNameCtrl.text = cur.name;
+            _shopAddressCtrl.text = cur.address ?? '';
+          }
+        });
+      }
+    } catch (_) {
+      final shops = await LocalDb.shopsLocal();
+      if (mounted) setState(() => _shops = shops);
+    }
+  }
+
+  /// নতুন দোকান যোগ — নাম দিলেই নতুন কোড অটো তৈরি হয়,
+  /// ভেরিফাইড ছাড়াই শুরু হয় (নিজের সময় নিজে গোনে)।
+  Future<void> _addShop() async {
+    final nameCtrl = TextEditingController();
+    final addrCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        title: Text(Lang.t('add_shop'),
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: InputDecoration(
+                    labelText: Lang.t('shop_name'),
+                    border: const OutlineInputBorder()),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: addrCtrl,
+                decoration: InputDecoration(
+                    labelText: Lang.t('shop_address'),
+                    border: const OutlineInputBorder()),
+              ),
+            ]),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: Text(Lang.t('cancel'), style: const TextStyle(fontSize: 16))),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(Lang.t('create'), style: const TextStyle(fontSize: 16))),
+        ],
+      ),
+    );
+    if (ok != true || nameCtrl.text.trim().isEmpty) return;
+    try {
+      final shop = await widget.api
+          .createShop(nameCtrl.text.trim(), address: addrCtrl.text.trim());
+      await widget.api.setCurrentShop(shop.id);
+      await _loadShops();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(Lang.t('shop_added')
+                .replaceAll('{code}', shop.code))));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))));
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -79,6 +175,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _addressCtrl.text = widget.me.address ?? '';
     _photoUrl = widget.me.photoUrl;
     _loadPrefs();
+    _loadShops();
   }
 
   /// প্রোফাইল সংরক্ষণ — নাম (সবাই), দোকানের নাম + ঠিকানা (শুধু দোকানদার)।
@@ -90,19 +187,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     setState(() => _profileBusy = true);
     try {
+      // দোকানের নাম/ঠিকানা চলতি দোকানের — অন্য দোকানে ছড়াবে না।
+      if (widget.me.isShopkeeper && _currentShop != null) {
+        await widget.api.updateShop(_currentShop!.id, {
+          'name': _shopNameCtrl.text.trim(),
+          'address': _shopAddressCtrl.text.trim(),
+        });
+      }
       final updated = await widget.api.updateProfile({
         'name': name,
-        if (widget.me.isShopkeeper) 'shop_name': _shopNameCtrl.text.trim(),
-        if (widget.me.isShopkeeper) 'shop_address': _shopAddressCtrl.text.trim(),
+        if (widget.me.isShopkeeper && _currentShop == null)
+          'shop_name': _shopNameCtrl.text.trim(),
+        if (widget.me.isShopkeeper && _currentShop == null)
+          'shop_address': _shopAddressCtrl.text.trim(),
         if (widget.me.isCustomer) 'address': _addressCtrl.text.trim(),
       });
       await LocalDb.saveUsers([updated]);
       widget.onProfileChanged?.call(updated);
+      await _loadShops();
       if (mounted) {
         setState(() {
           _nameCtrl.text = updated.name;
-          _shopNameCtrl.text = updated.shopName ?? '';
-          _shopAddressCtrl.text = updated.shopAddress ?? '';
+          if (_currentShop == null) {
+            _shopNameCtrl.text = updated.shopName ?? '';
+            _shopAddressCtrl.text = updated.shopAddress ?? '';
+          }
           _addressCtrl.text = updated.address ?? '';
         });
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Lang.t('profile_saved'))));
@@ -616,11 +725,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onPressed: _profileBusy ? null : _saveProfile,
           child: Text(Lang.t('save'), style: const TextStyle(fontSize: 16)),
         ),
-        // ভেরিফাইড ব্যাজ — টানা ৬ মাস ব্যবহারে মেলে।
-        // ভেরিফাইড দোকানদার এখান থেকে সার্টিফিকেট দেখতে ও PDF পাঠাতে পারে।
+        // ভেরিফাইড ব্যাজ — চলতি দোকানের; টানা ৬ মাস ব্যবহারে মেলে।
+        // এক দোকানের ব্যাজ অন্য দোকানে ছড়ায় না।
         if (widget.me.isShopkeeper) ...[
           const SizedBox(height: 16),
-          if (widget.me.isVerified) ...[
+          if (_currentShop?.isVerified ?? widget.me.isVerified) ...[
             Row(children: [
               const Icon(Icons.verified, color: Color(0xFF1D7BF5), size: 24),
               const SizedBox(width: 8),
@@ -633,7 +742,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: OutlinedButton.icon(
                 onPressed: () => Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => CertificateScreen(me: widget.me)),
+                  MaterialPageRoute(builder: (_) => CertificateScreen(me: widget.me, shop: _currentShop)),
                 ),
                 icon: const Icon(Icons.workspace_premium, size: 22),
                 label: Text(Lang.t('certificate_title'), style: const TextStyle(fontSize: 16)),
@@ -645,8 +754,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  widget.me.monthsToVerified > 0
-                      ? Lang.t('verified_in_months').replaceAll('{n}', bn('${widget.me.monthsToVerified}'))
+                  (_currentShop?.monthsToVerified ?? widget.me.monthsToVerified) > 0
+                      ? Lang.t('verified_in_months').replaceAll('{n}', bn('${_currentShop?.monthsToVerified ?? widget.me.monthsToVerified}'))
                       : Lang.t('verified_keep_active'),
                   style: const TextStyle(fontSize: 15, color: Colors.grey),
                 ),
@@ -684,7 +793,69 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onPressed: _pinBusy ? null : _changePin,
           child: Text(Lang.t('change_pin_title'), style: const TextStyle(fontSize: 16)),
         ),
+        // আমার দোকানসমূহ + কর্মচারী (শুধু দোকানদার) — প্রতিটা
+        // দোকানের হিসাব, কোড, ব্যাজ সম্পূর্ণ আলাদা।
+        if (widget.me.isShopkeeper) ...[
+          const Divider(height: 32),
+          _sectionTitle(Lang.t('shops_section')),
+          for (final shop in _shops)
+            Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                leading: Icon(
+                  shop.isVerified ? Icons.verified : Icons.store,
+                  color: shop.isVerified
+                      ? const Color(0xFF1D7BF5)
+                      : null,
+                  size: 28,
+                ),
+                title: Text(shop.name,
+                    style: const TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.bold),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis),
+                subtitle: Text(
+                  '${shop.code}'
+                  '${shop.customers == null ? '' : ' • ${Lang.t('shop_customers_count').replaceAll('{count}', bn('${shop.customers}'))}'}'
+                  '${shop.id == widget.api.currentShopId ? ' • ${Lang.t('current_shop')}' : ''}',
+                  style: const TextStyle(fontSize: 14),
+                ),
+                trailing: shop.id == widget.api.currentShopId
+                    ? const Icon(Icons.check_circle, color: Colors.green)
+                    : const Icon(Icons.chevron_right),
+                onTap: () async {
+                  await widget.api.setCurrentShop(shop.id);
+                  await _loadShops();
+                },
+              ),
+            ),
+          OutlinedButton.icon(
+            onPressed: _addShop,
+            icon: const Icon(Icons.add_business),
+            label: Text(Lang.t('add_shop'),
+                style: const TextStyle(fontSize: 16)),
+          ),
+          const SizedBox(height: 16),
+          _sectionTitle(Lang.t('employees_section')),
+          Card(
+            margin: EdgeInsets.zero,
+            child: ListTile(
+              leading: const Icon(Icons.badge, size: 28),
+              title: Text(Lang.t('employees_section'),
+                  style: const TextStyle(fontSize: 17)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) =>
+                        EmployeesScreen(api: widget.api, me: widget.me)),
+              ),
+            ),
+          ),
+        ],
         // ৪. গুগল ব্যাকআপ (কানেক্ট, এখনই ব্যাকআপ, অটো-ব্যাকআপ সময়)
+        // কর্মচারীর জন্য ব্যাকআপ নেই।
+        if (!widget.me.isEmployee) ...[
         const Divider(height: 32),
         _sectionTitle(Lang.t('backup_ownership_title')),
         Container(
@@ -770,8 +941,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           trailing: const Icon(Icons.access_time),
           onTap: _pickTime,
         ),
-        // ৫. নোটিফিকেশন (শুধু দোকানদার)
-        if (widget.me.isShopkeeper) ...[
+        ],
+        // ৫. নোটিফিকেশন (দোকানদার + কাস্টমার; কর্মচারী নয়)
+        if (widget.me.isShopkeeper || widget.me.isCustomer) ...[
           const Divider(height: 32),
           _sectionTitle(Lang.t('notifications')),
           SwitchListTile(
@@ -792,6 +964,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ],
         // ৬. স্বয়ংক্রিয় সুবিধা (SMS পড়ে জমা ধরা + অটো রিমাইন্ডার)
+        // কর্মচারীর জন্য নয়।
+        if (!widget.me.isEmployee) ...[
         const Divider(height: 32),
         _sectionTitle(Lang.t('auto_features_section')),
         SwitchListTile(
@@ -840,6 +1014,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ],
+        ],
         // ৭. আপডেট
         const Divider(height: 32),
         _sectionTitle(Lang.t('update_section')),
@@ -864,14 +1039,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
           trailing: const Icon(Icons.open_in_new),
           onTap: () => AppPermissions.openAppSettings(),
         ),
-        // JSON এক্সপোর্ট/ইমপোর্ট
-        const Divider(height: 32),
-        _sectionTitle(Lang.t('json_export_import')),
-        Row(children: [
-          Expanded(child: OutlinedButton(onPressed: _exportJsonFile, child: Text(Lang.t('export_json')))),
-          const SizedBox(width: 8),
-          Expanded(child: OutlinedButton(onPressed: _importJsonFile, child: Text(Lang.t('import_json')))),
-        ]),
+        // JSON এক্সপোর্ট/ইমপোর্ট — কর্মচারীর জন্য নয়।
+        if (!widget.me.isEmployee) ...[
+          const Divider(height: 32),
+          _sectionTitle(Lang.t('json_export_import')),
+          Row(children: [
+            Expanded(child: OutlinedButton(onPressed: _exportJsonFile, child: Text(Lang.t('export_json')))),
+            const SizedBox(width: 8),
+            Expanded(child: OutlinedButton(onPressed: _importJsonFile, child: Text(Lang.t('import_json')))),
+          ]),
+        ],
         const SizedBox(height: 16),
         Text(
           Lang.t('settings_footer_note'),

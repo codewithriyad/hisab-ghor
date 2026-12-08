@@ -199,7 +199,10 @@ class CertificateView extends StatelessWidget {
 /// তথ্য অ্যাপ থেকে অটোমেটিক বসে; নিচে PDF পাঠানোর বোতাম (A4 পূর্ণ পেজ)।
 class CertificateScreen extends StatefulWidget {
   final AppUser me;
-  const CertificateScreen({super.key, required this.me});
+  /// কোন দোকানের সার্টিফিকেট — ব্যাজ দোকান-ভিত্তিক, তাই নাম/কোড/
+  /// তারিখ এই দোকানেরই। shop না দিলে প্রথম দোকানের আয়না (me)।
+  final Shop? shop;
+  const CertificateScreen({super.key, required this.me, this.shop});
   @override
   State<CertificateScreen> createState() => _CertificateScreenState();
 }
@@ -213,11 +216,14 @@ class _CertificateScreenState extends State<CertificateScreen> {
   }
 
   CertificateView get _view {
-    final verifiedAt = DateTime.tryParse(widget.me.verifiedAt ?? '') ?? DateTime.now();
+    final shop = widget.shop;
+    final verifiedAt =
+        DateTime.tryParse(shop?.verifiedAt ?? widget.me.verifiedAt ?? '') ??
+            DateTime.now();
     return CertificateView(
-      shopName: widget.me.shopName ?? widget.me.name,
+      shopName: shop?.name ?? widget.me.shopName ?? widget.me.name,
       ownerName: widget.me.name,
-      shopCode: widget.me.shopCode ?? '',
+      shopCode: shop?.code ?? widget.me.shopCode ?? '',
       verifiedDate: verifiedAt,
     );
   }
@@ -227,7 +233,7 @@ class _CertificateScreenState extends State<CertificateScreen> {
       context: context,
       content: _view,
       fileName: 'hisab-ghor-certificate.pdf',
-      shareText: '${widget.me.shopName ?? widget.me.name} — ${Lang.t('certificate_title')}',
+      shareText: '${widget.shop?.name ?? widget.me.shopName ?? widget.me.name} — ${Lang.t('certificate_title')}',
       subject: Lang.t('certificate_title'),
     );
   }

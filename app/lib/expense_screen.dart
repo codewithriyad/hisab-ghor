@@ -42,12 +42,12 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
   }
 
   Future<void> _load() async {
-    final local = await LocalDb.expensesLocal();
+    final local = await LocalDb.expensesLocal(shopId: widget.api.currentShopId);
     if (mounted) setState(() { _items = local; _loading = false; });
     try {
       final fromServer = await widget.api.listExpenses();
-      await LocalDb.replaceExpenses(fromServer);
-      final fresh = await LocalDb.expensesLocal();
+      await LocalDb.replaceExpenses(fromServer, shopId: widget.api.currentShopId);
+      final fresh = await LocalDb.expensesLocal(shopId: widget.api.currentShopId);
       if (mounted) setState(() => _items = fresh);
     } catch (_) {/* অফলাইন — ক্যাশই দেখাও */}
   }

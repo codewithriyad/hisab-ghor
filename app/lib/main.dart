@@ -369,9 +369,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 ? _tab == 2
                     ? settingsTab
                     : ShopkeeperHome(api: api, me: me, tab: _tab)
-                : _tab == 1
-                    ? settingsTab
-                    : CustomerHome(api: api, me: me);
+                : me.isEmployee
+                    // কর্মচারী: শুধু নিজের দোকানের গ্রাহক তালিকা + সেটিংস।
+                    ? _tab == 1
+                        ? settingsTab
+                        : ShopkeeperHome(api: api, me: me, tab: 0)
+                    : _tab == 1
+                        ? settingsTab
+                        : CustomerHome(api: api, me: me);
     return Scaffold(
       appBar: AppBar(
         // গাঢ় সবুজ হেডার — সোনালি "হিসাব ঘর" + দোকানের নাম/নিজের নাম।
@@ -393,7 +398,8 @@ class _HomeScreenState extends State<HomeScreen> {
         // দিনের হিসাব হোমের ৩ বোতামের সারিতে, সেটিংস নিচের ট্যাবে —
         // AppBar-এ তাই আর নেই।
         actions: [
-          if (!me.isOwner)
+          // রিপোর্ট কর্মচারী দেখবে না।
+          if (!me.isOwner && !me.isEmployee)
             IconButton(
               iconSize: 30,
               icon: const Icon(Icons.bar_chart),

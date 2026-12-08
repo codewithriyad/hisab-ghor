@@ -74,6 +74,49 @@ class NotifyService {
     );
   }
 
+  /// নতুন জমা অনুরোধ — দোকানদারের ফোনে জানান।
+  static Future<void> showJomaRequest(JomaRequest r) async {
+    await init();
+    await _plugin.show(
+      id: 1004,
+      title: Lang.t('notify_joma_req_title'),
+      body: Lang.t('notify_joma_req_body')
+          .replaceAll('{name}', r.customerName ?? '')
+          .replaceAll('{amount}', taka(r.amount)),
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(
+          'hisab-ghor-entries',
+          Lang.t('notify_channel'),
+          channelDescription: Lang.t('notify_channel_desc'),
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+      ),
+    );
+  }
+
+  /// জমা অনুরোধের সিদ্ধান্ত — কাস্টমারের ফোনে জানান।
+  static Future<void> showJomaDecision(JomaRequest r) async {
+    await init();
+    await _plugin.show(
+      id: 1005,
+      title: Lang.t('notify_joma_decided_title'),
+      body: Lang.t(r.isApproved
+              ? 'notify_joma_approved_body'
+              : 'notify_joma_rejected_body')
+          .replaceAll('{amount}', taka(r.amount)),
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(
+          'hisab-ghor-entries',
+          Lang.t('notify_channel'),
+          channelDescription: Lang.t('notify_channel_desc'),
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+      ),
+    );
+  }
+
   static Future<void> showNewEntries(
       List<LedgerEntry> fresh, String shopName) async {
     await init();
@@ -118,10 +161,28 @@ Future<bool> checkNewEntries() async {
     final meJson = p.getString('me_json');
     if (meJson == null) return true;
     final me = AppUser.fromJson(jsonDecode(meJson));
-    if (!me.isShopkeeper) return true; // শুধু দোকানদারের ফোনে জানান
+    if (me.isEmployee || me.isOwner) return true;
     final api = ApiClient();
     await api.load();
     if (api.token == null) return true;
+    // কাস্টমার: নিজের জমা অনুরোধের সিদ্ধান্ত জানলে জানান।
+    if (me.isCustomer) {
+      final reqs = await api.listJomaRequests();
+      final seen = (p.getStringList('notify_seen_joma_decisions') ?? []).toSet();
+      final decided = reqs
+          .where((r) => !r.isPending && !seen.contains('${r.id}:${r.status}'))
+          .toList();
+      for (final r in decided) {
+        await NotifyService.showJomaDecision(r);
+      }
+      final keys = reqs
+          .where((r) => !r.isPending)
+          .map((r) => '${r.id}:${r.status}')
+          .toList();
+      await p.setStringList('notify_seen_joma_decisions',
+          keys.length > 200 ? keys.sublist(keys.length - 200) : keys);
+      return true;
+    }
     final entries = await api.listLedger();
     final seen = (p.getStringList('notify_seen_ids') ?? []).toSet();
     final fresh = entries
@@ -154,6 +215,24 @@ Future<bool> checkNewEntries() async {
       await p.setStringList('notify_seen_customer_ids',
           cIds.length > 500 ? cIds.sublist(cIds.length - 500) : cIds);
     }
+    // নতুন জমা অনুরোধ — সব দোকানের অপেক্ষমাণ অনুরোধ।
+    try {
+      final reqs = await api.listJomaRequests();
+      final seenReqs = p.getStringList('notify_seen_joma_req_ids');
+      if (seenReqs == null) {
+        // প্রথমবার শুধু চিনে রাখো — পুরনো অপেক্ষমাণের ঝড় নয়।
+        await p.setStringList(
+            'notify_seen_joma_req_ids', reqs.map((r) => r.id).toList());
+      } else {
+        final seenSet = seenReqs.toSet();
+        for (final r in reqs.where((r) => !seenSet.contains(r.id))) {
+          await NotifyService.showJomaRequest(r);
+        }
+        final rIds = reqs.map((r) => r.id).toList();
+        await p.setStringList('notify_seen_joma_req_ids',
+            rIds.length > 200 ? rIds.sublist(rIds.length - 200) : rIds);
+      }
+    } catch (_) {}
     return true;
   } catch (_) {
     return true; // ব্যাকগ্রাউন্ড চেক ফেইল করলে অ্যাপের কিছু ভাঙে না

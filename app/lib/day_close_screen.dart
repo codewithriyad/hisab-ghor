@@ -45,14 +45,14 @@ class _DayCloseScreenState extends State<DayCloseScreen> {
     try {
       entries = await widget.api.listLedger();
     } catch (_) {
-      entries = await LocalDb.ledgerFor(widget.me);
+      entries = await LocalDb.ledgerFor(widget.me, shopId: widget.api.currentShopId);
     }
     List<Expense> expenses;
     try {
       expenses = await widget.api.listExpenses();
-      await LocalDb.replaceExpenses(expenses);
+      await LocalDb.replaceExpenses(expenses, shopId: widget.api.currentShopId);
     } catch (_) {
-      expenses = await LocalDb.expensesLocal();
+      expenses = await LocalDb.expensesLocal(shopId: widget.api.currentShopId);
     }
     var b = 0.0, jc = 0.0, jb = 0.0, jn = 0.0, ex = 0.0;
     for (final e in entries) {
@@ -96,6 +96,10 @@ class _DayCloseScreenState extends State<DayCloseScreen> {
     final now = DateTime.now();
     final isToday = isoDate(_day) == isoDate(now);
     final diff = _counted == null ? null : _counted! - _cashExpected;
+    // খরচ ক্যাশ জমার চেয়ে বেশি হলে ঘাটতি — মাইনাস নয়, প্লাস
+    // অঙ্কে "আজ ক্যাশে ঘাটতি" লাল রঙে।
+    final cashShort = _cashExpected < 0;
+    final cashColor = cashShort ? Colors.red : Colors.teal;
     return Scaffold(
       appBar: AppBar(
         title: Text(Lang.t('day_close_title'),
@@ -171,26 +175,27 @@ class _DayCloseScreenState extends State<DayCloseScreen> {
         Container(
           padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
           decoration: BoxDecoration(
-              color: Colors.teal.withOpacity(0.12),
+              color: cashColor.withOpacity(0.12),
               borderRadius: BorderRadius.circular(16)),
           // বড় অঙ্ক/বড় ফন্টে লেখা যেন কেটে না যায়।
           child: Column(children: [
             FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(Lang.t('day_cash_expected'),
+              child: Text(
+                  Lang.t(cashShort ? 'day_cash_short' : 'day_cash_expected'),
                   maxLines: 1,
-                  style: const TextStyle(
-                      color: Colors.teal,
+                  style: TextStyle(
+                      color: cashColor,
                       fontSize: 16,
                       fontWeight: FontWeight.w600)),
             ),
             const SizedBox(height: 6),
             FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(taka(_cashExpected),
+              child: Text(taka(cashShort ? -_cashExpected : _cashExpected),
                   maxLines: 1,
-                  style: const TextStyle(
-                      color: Colors.teal,
+                  style: TextStyle(
+                      color: cashColor,
                       fontWeight: FontWeight.bold,
                       fontSize: 30)),
             ),

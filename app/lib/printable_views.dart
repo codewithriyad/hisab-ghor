@@ -126,7 +126,13 @@ class LedgerPdfView extends StatelessWidget {
         _pdfTotalsRow([
           (Lang.t('total_baki'), totals.totalBaki),
           (Lang.t('total_joma'), totals.totalJoma),
-          (Lang.t('balance_due'), totals.balance),
+          // অগ্রিম থাকলে "অগ্রিম আছে: ৳X" প্লাস অঙ্কে — মাইনাস নয়।
+          () {
+            final b = balanceLabel(totals.balance,
+                dueLabel: Lang.t('balance_due'),
+                advanceLabel: Lang.t('advance_due'));
+            return (b.label, b.amount);
+          }(),
         ]),
       ]),
     );
@@ -183,7 +189,12 @@ class MonthlyPdfView extends StatelessWidget {
         _pdfTotalsRow([
           (Lang.t('total_baki'), totals.totalBaki),
           (Lang.t('total_joma'), totals.totalJoma),
-          (Lang.t('net'), totals.balance),
+          // নিট ঋণাত্মক হলে (জমা বেশি) "অগ্রিম: ৳X" প্লাস অঙ্কে।
+          () {
+            final b = balanceLabel(totals.balance,
+                dueLabel: Lang.t('net'), advanceLabel: Lang.t('advance'));
+            return (b.label, b.amount);
+          }(),
         ]),
       ]),
     );
@@ -202,7 +213,10 @@ class ShopDueListPdfView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sorted = [...due]..sort((a, b) => b.balance.compareTo(a.balance));
+    // শুধু যাদের বাকি আছে তারাই — অগ্রিম/পরিশোধ করা কাস্টমার
+    // এই তালিকায় আসবে না, মোটও ঋণাত্মক হবে না।
+    final sorted = due.where((e) => e.balance > 0).toList()
+      ..sort((a, b) => b.balance.compareTo(a.balance));
     final total = sorted.fold(0.0, (s, e) => s + e.balance);
     return Container(
       color: const Color(0xFFF7F3EA),
@@ -294,7 +308,11 @@ class ReceiptPdfView extends StatelessWidget {
         const SizedBox(height: 12),
         const Divider(thickness: 2),
         const SizedBox(height: 8),
-        Text(Lang.t('receipt_balance').replaceAll('{amount}', taka(balanceAfter)),
+        // জমার পর অগ্রিম থাকলে "জমার পরের অগ্রিম" প্লাস অঙ্কে।
+        Text(
+            Lang.t(balanceAfter < 0 ? 'receipt_advance' : 'receipt_balance')
+                .replaceAll('{amount}',
+                    taka(balanceAfter < 0 ? -balanceAfter : balanceAfter)),
             style: _t(18, weight: FontWeight.bold)),
       ]),
     );

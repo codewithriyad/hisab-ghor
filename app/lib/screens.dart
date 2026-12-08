@@ -10,6 +10,7 @@ import 'certificate_screen.dart';
 import 'day_close_screen.dart';
 import 'lang.dart';
 import 'local_db.dart';
+import 'manage_screens.dart';
 import 'models.dart';
 import 'pdf_share.dart';
 import 'printable_views.dart';
@@ -57,6 +58,10 @@ class _LoginScreenState extends State<LoginScreen> {
       final user = await widget.api.login(phone, pin);
       await LocalDb.saveUsers([user]);
       widget.onLoggedIn(user);
+    } on ApiException catch (e) {
+      // সার্ভার স্পষ্ট বার্তা দিলে (অ্যাকাউন্ট বন্ধ / অনুমোদন বাকি /
+      // ভুল পিন) সেটাই দেখাও — অফলাইন ক্যাশে ঢোকার চেষ্টা নয়।
+      if (mounted) snack(context, e.message);
     } catch (_) {
       // সার্ভার না পেলে লোকাল ক্যাশে লগইন (অফলাইন মোড)
       final user = await LocalDb.localLogin(phone, pin);
@@ -161,9 +166,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (!RegExp(r'^\d{4}$').hasMatch(pin)) { snack(context, Lang.t('enter_pin')); return; }
     if (pin != _pin2.text.trim()) { snack(context, Lang.t('pin_mismatch')); return; }
     if (_role == 'shopkeeper' && _shopName.text.trim().isEmpty) { snack(context, Lang.t('enter_shop_name')); return; }
-    // কাস্টমার দোকান কোড দিয়ে দোকানে যুক্ত হয় — কোড ছাড়া রেজিস্টার হবে না।
+    // কাস্টমার/কর্মচারী দোকান কোড দিয়ে দোকানে যুক্ত হয় — কোড ছাড়া নয়।
     String? code;
-    if (_role == 'customer') {
+    if (_role == 'customer' || _role == 'employee') {
       code = normalizeShopCode(_shopCode.text);
       if (code == null) { snack(context, Lang.t('invalid_shop_code')); return; }
     }
@@ -172,12 +177,29 @@ class _RegisterScreenState extends State<RegisterScreen> {
       final user = await widget.api.register(
         name: name, phone: phone, pin: pin, role: _role,
         shopName: _role == 'shopkeeper' ? _shopName.text.trim() : null,
-        shopCode: _role == 'customer' ? code : null,
+        shopCode: (_role == 'customer' || _role == 'employee') ? code : null,
       );
       await LocalDb.saveUsers([user]);
       if (!mounted) return;
       Navigator.pop(context);
       widget.onLoggedIn(user);
+    } on PendingApprovalException catch (e) {
+      // কর্মচারী: অ্যাকাউন্ট তৈরি, দোকানদারের অনুমোদন বাকি।
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(Lang.t('pending_approval_title')),
+          content: Text(e.message),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(Lang.t('ok')),
+            ),
+          ],
+        ),
+      );
+      if (mounted) Navigator.pop(context); // লগইন পর্দায় ফিরে যাও
     } catch (e) {
       snack(context, _err(e));
     } finally {
@@ -202,6 +224,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               segments: [
                 ButtonSegment(value: 'customer', label: Text(Lang.t('customer'))),
                 ButtonSegment(value: 'shopkeeper', label: Text(Lang.t('shopkeeper'))),
+                ButtonSegment(value: 'employee', label: Text(Lang.t('employee'))),
               ],
               selected: {_role},
               onSelectionChanged: (s) => setState(() => _role = s.first),
@@ -240,7 +263,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 decoration: InputDecoration(labelText: Lang.t('shop_name'), border: const OutlineInputBorder()),
               ),
             ],
-            if (_role == 'customer') ...[
+            if (_role == 'customer' || _role == 'employee') ...[
               const SizedBox(height: 12),
               TextField(
                 controller: _shopCode,
@@ -248,7 +271,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 decoration: InputDecoration(
                   labelText: Lang.t('shop_code'),
                   hintText: 'HG-4821',
-                  helperText: Lang.t('shop_code_hint'),
+                  helperText: _role == 'employee'
+                      ? Lang.t('employee_register_hint')
+                      : Lang.t('shop_code_hint'),
+                  helperMaxLines: 3,
                   border: const OutlineInputBorder(),
                 ),
               ),
@@ -434,7 +460,7 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
                     await LocalDb.insertLedgerLocal(created);
                   } else {
                     await api.updateLedger(existing.id, body);
-                    await LocalDb.insertLedgerLocal(LedgerEntry.fromJson({...body, 'id': existing.id, 'customer_name': customer.name, 'created_by': existing.createdBy, 'has_proof': existing.hasProof}));
+                    await LocalDb.insertLedgerLocal(LedgerEntry.fromJson({...body, 'id': existing.id, 'customer_name': customer.name, 'shop_id': existing.shopId ?? customer.shopId, 'created_by': existing.createdBy, 'created_by_name': existing.createdByName, 'trx_id': existing.trxId, 'has_proof': existing.hasProof}));
                   }
                   snack(c, Lang.t('saved_server'));
                 } catch (_) {
@@ -442,9 +468,14 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
                   final localId = existing?.id ?? 'local-${DateTime.now().millisecondsSinceEpoch}';
                   await LocalDb.insertLedgerLocal(LedgerEntry(
                     id: localId, customerId: customer.id, customerName: customer.name,
+                    shopId: existing?.shopId ?? customer.shopId,
                     type: type, amount: amount, date: isoDate(date),
-                    note: noteCtrl.text.trim(), createdBy: me.id, pendingSync: true,
+                    note: noteCtrl.text.trim(),
+                    createdBy: existing?.createdBy ?? me.id,
+                    createdByName: existing?.createdByName ?? me.name,
+                    pendingSync: true,
                     paymentMethod: type == 'joma' ? method : null,
+                    trxId: existing?.trxId,
                     hasProof: type == 'joma' && method != 'cash' && proofImage != null,
                   ));
                   await LocalDb.enqueue(existing == null ? 'ledger.create' : 'ledger.update',
@@ -486,6 +517,169 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
   return saved;
 }
 
+// ---------------- কাস্টমারের জমা অনুরোধ ----------------
+
+/// কাস্টমার "জমা দিলাম" অনুরোধ পাঠায়: পরিমাণ, মাধ্যম, বিকাশ/নগদ
+/// হলে TrxID (ঐচ্ছিক) আর প্রমাণের ছবি (ঐচ্ছিক); ক্যাশে ছবি নেই।
+/// দোকানদার অনুমোদন করলেই জমা এন্ট্রি হবে। অফলাইনে পাঠানো যায়
+/// না — পরিষ্কার বাংলা বার্তা দেখায়।
+Future<bool> showJomaRequestDialog(
+    BuildContext context, ApiClient api, AppUser me) async {
+  final amountCtrl = TextEditingController();
+  final trxCtrl = TextEditingController();
+  final noteCtrl = TextEditingController();
+  var method = 'cash';
+  XFile? proofImage;
+  var sent = false;
+  await showDialog(
+    context: context,
+    builder: (c) => StatefulBuilder(builder: (c, setS) => AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          title: Text(Lang.t('joma_req_send'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(Lang.t('joma_req_how'),
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w600)),
+                ),
+                const SizedBox(height: 6),
+                SegmentedButton<String>(
+                  segments: [
+                    ButtonSegment(value: 'cash', label: Text(Lang.t('pay_cash'))),
+                    ButtonSegment(value: 'bkash', label: Text(Lang.t('pay_bkash'))),
+                    ButtonSegment(value: 'nagad', label: Text(Lang.t('pay_nagad'))),
+                  ],
+                  selected: {method},
+                  onSelectionChanged: (s) => setS(() {
+                    method = s.first;
+                    if (method == 'cash') proofImage = null;
+                  }),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: amountCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                      labelText: Lang.t('amount'),
+                      border: const OutlineInputBorder(),
+                      prefixText: '৳ '),
+                ),
+                if (method != 'cash') ...[
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: trxCtrl,
+                    decoration: InputDecoration(
+                        labelText: Lang.t('joma_req_trxid'),
+                        border: const OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          try {
+                            final picked = await ImagePicker().pickImage(
+                              source: ImageSource.gallery,
+                              maxWidth: 1280,
+                              maxHeight: 1280,
+                              imageQuality: 80,
+                            );
+                            if (picked != null) setS(() => proofImage = picked);
+                          } catch (_) {
+                            snack(c, Lang.t('proof_pick_failed'));
+                          }
+                        },
+                        icon: const Icon(Icons.photo),
+                        label: Text(
+                            proofImage == null
+                                ? Lang.t('proof_add')
+                                : Lang.t('proof_change'),
+                            style: const TextStyle(fontSize: 15)),
+                      ),
+                    ),
+                    if (proofImage != null)
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        tooltip: Lang.t('proof_remove'),
+                        onPressed: () => setS(() => proofImage = null),
+                      ),
+                  ]),
+                  if (proofImage != null) ...[
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Image.file(File(proofImage!.path),
+                          height: 120, width: double.infinity, fit: BoxFit.cover),
+                    ),
+                  ],
+                ],
+                const SizedBox(height: 12),
+                TextField(
+                  controller: noteCtrl,
+                  decoration: InputDecoration(
+                      labelText: Lang.t('note_label'),
+                      border: const OutlineInputBorder()),
+                ),
+              ]),
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(c),
+                child: Text(Lang.t('cancel'), style: const TextStyle(fontSize: 16))),
+            FilledButton(
+              onPressed: () async {
+                final amount = double.tryParse(amountCtrl.text.trim());
+                if (amount == null || amount <= 0) {
+                  snack(c, Lang.t('enter_amount'));
+                  return;
+                }
+                final body = <String, dynamic>{
+                  'amount': amount,
+                  'method': method,
+                  'note': noteCtrl.text.trim(),
+                  if (method != 'cash' && trxCtrl.text.trim().isNotEmpty)
+                    'trx_id': trxCtrl.text.trim(),
+                };
+                if (method != 'cash' && proofImage != null) {
+                  try {
+                    body['proof_image'] =
+                        base64Encode(await proofImage!.readAsBytes());
+                  } catch (_) {
+                    snack(c, Lang.t('proof_pick_failed'));
+                    return;
+                  }
+                }
+                try {
+                  await api.createJomaRequest(body);
+                  sent = true;
+                  if (c.mounted) {
+                    snack(c, Lang.t('joma_req_sent'));
+                    Navigator.pop(c);
+                  }
+                } on ApiException catch (e) {
+                  snack(c, e.message);
+                } catch (_) {
+                  // অফলাইন — অনুরোধ কিউয়ে রাখা হয় না, পরে আবার পাঠাতে হবে।
+                  snack(c, Lang.t('joma_req_offline'));
+                }
+              },
+              child: Text(Lang.t('joma_req_send'),
+                  style: const TextStyle(fontSize: 16)),
+            ),
+          ],
+        )),
+  );
+  return sent;
+}
+
 // ---------------- লেজার ভিউ ----------------
 
 class LedgerView extends StatefulWidget {
@@ -505,6 +699,8 @@ class _LedgerViewState extends State<LedgerView> {
   bool _loading = true;
   // কাস্টমারের দোকানের অবস্থা (Shop Status) — সার্ভার থেকে একবারই আনা হয়।
   ({String name, bool verified})? _shop;
+  // কাস্টমারের নিজের জমা অনুরোধ ও তাদের অবস্থা।
+  List<JomaRequest> _requests = [];
   // মাসের ফিল্টার: 'all' মানে সব মাস; নাহলে 'yyyy-MM' চাবি।
   String _monthFilter = 'all';
 
@@ -512,7 +708,10 @@ class _LedgerViewState extends State<LedgerView> {
   void initState() {
     super.initState();
     _load();
-    if (widget.me.isCustomer) _loadShop();
+    if (widget.me.isCustomer) {
+      _loadShop();
+      _loadRequests();
+    }
   }
 
   Future<void> _loadShop() async {
@@ -520,12 +719,21 @@ class _LedgerViewState extends State<LedgerView> {
     if (mounted) setState(() => _shop = shop);
   }
 
+  Future<void> _loadRequests() async {
+    try {
+      final reqs = await widget.api.listJomaRequests();
+      if (mounted) setState(() => _requests = reqs);
+    } catch (_) {/* অফলাইন — অনুরোধের তালিকা এখন দেখানো যাবে না */}
+  }
+
   Future<void> _load() async {
     final local = await LocalDb.ledgerFor(widget.me, customerId: widget.customer.id);
     if (mounted) setState(() { _entries = local; _loading = false; });
     try {
       final fromServer = await widget.api.listLedger(customerId: widget.customer.id);
-      await LocalDb.replaceLedger(fromServer);
+      // শুধু এই কাস্টমারের ক্যাশ বদলাও — সবার ক্যাশ মুছলে তালিকায়
+      // বাকি থাকলেও ভুল "পরিশোধ" ব্যাজ আসে।
+      await LocalDb.replaceLedgerForCustomer(widget.customer.id, fromServer);
       final fresh = await LocalDb.ledgerFor(widget.me, customerId: widget.customer.id);
       if (mounted) setState(() => _entries = fresh);
     } catch (_) {/* অফলাইন — ক্যাশই দেখাও */}
@@ -559,10 +767,11 @@ class _LedgerViewState extends State<LedgerView> {
     _load();
   }
 
-  // দোকানদার/মালিক সব এন্ট্রি এডিট করতে পারে (কাস্টমারের ভুল
-  // এন্ট্রিও সঠিক করতে পারে); কাস্টমার শুধু নিজের দেওয়া এন্ট্রি।
-  bool _canEditEntry(LedgerEntry e) =>
-      widget.me.isOwner || widget.me.isShopkeeper || e.createdBy == widget.me.id;
+  // এডিট/মোছার অধিকার models.dart-এর canEditEntry/canDeleteEntry
+  // অনুযায়ী (সার্ভারেও একই যাচাই): কর্মচারী নিজের এন্ট্রি এডিট
+  // করতে পারে, কিন্তু কোনো এন্ট্রি মুছতে পারে না।
+  bool _canEditEntry(LedgerEntry e) => canEditEntry(widget.me, e);
+  bool _canDeleteEntry(LedgerEntry e) => canDeleteEntry(widget.me, e);
 
   @override
   Widget build(BuildContext context) {
@@ -663,13 +872,17 @@ class _LedgerViewState extends State<LedgerView> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis),
                   const SizedBox(height: 2),
-                  Text(Lang.t('your_due'), style: const TextStyle(fontSize: 15)),
+                  // অগ্রিম থাকলে "আপনার অগ্রিম" প্লাস অঙ্কে সবুজে —
+                  // মাইনাস বাকি কখনো নয়।
+                  Text(Lang.t(totals.hasAdvance ? 'your_advance' : 'your_due'),
+                      style: const TextStyle(fontSize: 15)),
                   // বড় অঙ্ক ছোট ডিসপ্লে/বড় ফন্টে যেন কেটে না যায় —
                   // দরকার হলে মাপমতো ছোট হয়ে বসবে।
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
-                    child: Text(taka(totals.balance),
+                    child: Text(
+                        taka(totals.hasAdvance ? totals.advance : totals.balance),
                         maxLines: 1,
                         style: TextStyle(
                             color: totals.balance > 0 ? Colors.red : Colors.green,
@@ -693,8 +906,73 @@ class _LedgerViewState extends State<LedgerView> {
             const SizedBox(width: 10),
             Expanded(child: _sumCard(Lang.t('total_joma'), totals.totalJoma, Colors.green)),
             const SizedBox(width: 10),
-            Expanded(child: _sumCard(Lang.t('balance_due'), totals.balance, Colors.orange)),
+            // অগ্রিম থাকলে "অগ্রিম আছে" প্লাস অঙ্কে সবুজ কার্ডে।
+            Expanded(
+                child: totals.hasAdvance
+                    ? _sumCard(Lang.t('advance_due'), totals.advance, Colors.green)
+                    : _sumCard(Lang.t('balance_due'), totals.balance, Colors.orange)),
           ]),
+            ),
+          ),
+        // কাস্টমারের জমা অনুরোধ — "জমা দিলাম" পাঠানোর বোতাম আর
+        // নিজের অনুরোধের অবস্থা (অপেক্ষমাণ/অনুমোদিত/বাতিল)।
+        if (widget.me.isCustomer)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  FilledButton.icon(
+                    onPressed: () async {
+                      if (await showJomaRequestDialog(
+                          context, widget.api, widget.me)) {
+                        _loadRequests();
+                      }
+                    },
+                    icon: const Icon(Icons.send),
+                    label: Text(Lang.t('joma_req_send'),
+                        style: const TextStyle(fontSize: 17)),
+                    style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 14)),
+                  ),
+                  if (_requests.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    Text(Lang.t('joma_req_my'),
+                        style: const TextStyle(
+                            fontSize: 17, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 6),
+                    for (final r in _requests.take(5))
+                      Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ListTile(
+                          leading: Icon(
+                            r.isApproved
+                                ? Icons.check_circle
+                                : r.isRejected
+                                    ? Icons.cancel
+                                    : Icons.hourglass_top,
+                            color: r.isApproved
+                                ? Colors.green
+                                : r.isRejected
+                                    ? Colors.red
+                                    : Colors.orange,
+                            size: 28,
+                          ),
+                          title: Text('${taka(r.amount)} • ${r.methodLabel}',
+                              style: const TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.w600)),
+                          subtitle: Text(
+                            '${r.statusLabel}'
+                            '${r.trxId == null || r.trxId!.isEmpty ? '' : ' • TrxID: ${r.trxId}'}'
+                            '${r.note.isEmpty ? '' : ' — ${r.note}'}',
+                            style: const TextStyle(fontSize: 14),
+                          ),
+                        ),
+                      ),
+                  ],
+                ],
+              ),
             ),
           ),
         if (monthList.length > 1)
@@ -726,8 +1004,8 @@ class _LedgerViewState extends State<LedgerView> {
           ),
             ),
           ),
-        // পুরো হিসাব PDF করে পাঠানো (WhatsApp/শেয়ার)।
-        if (_entries.isNotEmpty)
+        // পুরো হিসাব PDF করে পাঠানো (WhatsApp/শেয়ার) — কর্মচারী নয়।
+        if (_entries.isNotEmpty && !widget.me.isEmployee)
           SliverToBoxAdapter(
             child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
@@ -786,8 +1064,19 @@ class _LedgerViewState extends State<LedgerView> {
                       children: [
                         Text('${bnDate(parseIso(e.date))}'
                             '${e.paymentMethodBn.isEmpty ? '' : ' • ${e.paymentMethodBn}'}'
+                            '${e.trxId == null || e.trxId!.isEmpty ? '' : ' • TrxID: ${e.trxId}'}'
                             '${e.note.isEmpty ? '' : ' — ${e.note}'}',
                             style: const TextStyle(fontSize: 15)),
+                        // কে এন্ট্রি দিয়েছে — দোকানদার/কর্মচারী দেখতে পায়
+                        // (কর্মচারীর দেওয়া এন্ট্রি মালিক চিনতে পারেন)।
+                        if (!widget.me.isCustomer &&
+                            e.createdByName != null &&
+                            e.createdByName!.isNotEmpty)
+                          Text(
+                              Lang.t('entry_by')
+                                  .replaceAll('{name}', e.createdByName!),
+                              style: const TextStyle(
+                                  fontSize: 14, color: Colors.grey)),
                         // পেমেন্টের ছবি থাকলে থাম্বনেইল — চাপলে পুরো ছবি।
                         if (e.hasProof)
                           Padding(
@@ -809,22 +1098,25 @@ class _LedgerViewState extends State<LedgerView> {
                           ),
                       ],
                     ),
-                    trailing: _canEditEntry(e)
+                    trailing: (_canEditEntry(e) || _canDeleteEntry(e))
                         ? Row(mainAxisSize: MainAxisSize.min, children: [
-                            IconButton(
-                                icon: const Icon(Icons.edit, size: 26),
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.all(6),
-                                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-                                onPressed: () async {
-                                  if (await showEntryDialog(context, widget.api, widget.me, widget.customer, existing: e)) _load();
-                                }),
-                            IconButton(
-                                icon: const Icon(Icons.delete, size: 26, color: Colors.red),
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.all(6),
-                                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-                                onPressed: () => _delete(e)),
+                            if (_canEditEntry(e))
+                              IconButton(
+                                  icon: const Icon(Icons.edit, size: 26),
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.all(6),
+                                  constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                                  onPressed: () async {
+                                    if (await showEntryDialog(context, widget.api, widget.me, widget.customer, existing: e)) _load();
+                                  }),
+                            // কর্মচারীর জন্য মোছার বোতাম একদম নেই।
+                            if (_canDeleteEntry(e))
+                              IconButton(
+                                  icon: const Icon(Icons.delete, size: 26, color: Colors.red),
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.all(6),
+                                  constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                                  onPressed: () => _delete(e)),
                           ])
                         : null,
               );
@@ -930,13 +1222,16 @@ Future<void> showReceiptDialog(BuildContext context, {
     'nagad' => Lang.t('pay_nagad'),
     _ => Lang.t('pay_cash'),
   };
-  final shareText = Lang.t('receipt_share_text')
+  // জমার পর অগ্রিম থাকলে রসিদেও "জমার পরের অগ্রিম" প্লাস অঙ্কে।
+  final shareText = Lang.t(
+          balanceAfter < 0 ? 'receipt_share_text_advance' : 'receipt_share_text')
       .replaceAll('{shop}', shopName)
       .replaceAll('{name}', customer.name)
       .replaceAll('{amount}', taka(amount))
       .replaceAll('{method}', methodLabel)
       .replaceAll('{date}', bnDate(date))
-      .replaceAll('{balance}', taka(balanceAfter));
+      .replaceAll(
+          '{balance}', taka(balanceAfter < 0 ? -balanceAfter : balanceAfter));
   final view = ReceiptPdfView(
     shopName: shopName,
     shopPhone: shop.phone,
@@ -973,7 +1268,10 @@ Future<void> showReceiptDialog(BuildContext context, {
           Text(Lang.t('receipt_date').replaceAll('{date}', bnDate(date)),
               style: const TextStyle(fontSize: 16)),
           const SizedBox(height: 10),
-          Text(Lang.t('receipt_balance').replaceAll('{amount}', taka(balanceAfter)),
+          Text(
+              Lang.t(balanceAfter < 0 ? 'receipt_advance' : 'receipt_balance')
+                  .replaceAll('{amount}',
+                      taka(balanceAfter < 0 ? -balanceAfter : balanceAfter)),
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
         ]),
         ),
@@ -1197,9 +1495,25 @@ class ShopkeeperHome extends StatefulWidget {
 
 class _ShopkeeperHomeState extends State<ShopkeeperHome> {
   List<AppUser> _customers = [];
+  // নিজের দোকানসমূহ — চলতি দোকানের হিসাবই দেখায়; বদলালে
+  // পুরো তালিকা/হিসাব ওই দোকানের হয়ে যায়।
+  List<Shop> _shops = [];
+  // অপেক্ষমাণ জমা অনুরোধ ও কর্মচারীর সংখ্যা (সব দোকান মিলিয়ে)।
+  int _pendingJoma = 0;
+  int _pendingEmployees = 0;
+
+  Shop? get _currentShop {
+    for (final s in _shops) {
+      if (s.id == widget.api.currentShopId) return s;
+    }
+    return _shops.isEmpty ? null : _shops.first;
+  }
   Map<String, Totals> _totals = {};
   // পুরো দোকানের মোট বাকি/জমা (সার্ভার থেকে, অফলাইনে লোকাল যোগফল)।
   Totals _shopTotals = const Totals(0, 0);
+  // হিরোর মোট বাকি — শুধু যাদের বাকি আছে তাদের যোগফল; কারো
+  // অগ্রিম অন্যের বাকি থেকে বাদ যাবে না, মোট ঋণাত্মক হবে না।
+  double _shopDueTotal = 0;
   // আজকের হিসাব — আজকের (ফোনের Asia/Dhaka তারিখ) লেনদেনের যোগফল।
   Totals _todayTotals = const Totals(0, 0);
   // অন্তত একটা লেনদেন আছে এমন কাস্টমার — "পরিশোধ সম্পন্ন" চিহ্নের জন্য।
@@ -1220,8 +1534,9 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
     _load();
     // হোম খুললে একবার: SMS-এ ধরা জমা + আজ অটো রিমাইন্ডারের দিন
     // হলে প্রম্পট (দুটোই শুধু Settings-এ চালু থাকলে দেখায়)।
+    // কর্মচারীর জন্য নয় — শুধু দোকানদার।
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
+      if (!mounted || !widget.me.isShopkeeper) return;
       await SmsPayments.maybeShow(context, widget.api, widget.me);
       if (!mounted) return;
       await AutoRemind.maybePrompt(context, widget.api, widget.me);
@@ -1229,64 +1544,119 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
   }
 
   Future<void> _load() async {
+    // দোকানদার: আগে দোকানসমূহ — চলতি দোকান ঠিক করে তবেই
+    // কাস্টমার/হিসাব, যাতে অন্য দোকানের হিসাব মিশে না যায়।
+    if (widget.me.isShopkeeper) {
+      try {
+        final shops = await widget.api.listShops();
+        await LocalDb.saveShops(shops);
+        if (shops.isNotEmpty &&
+            !shops.any((s) => s.id == widget.api.currentShopId)) {
+          await widget.api.setCurrentShop(shops.first.id);
+        }
+        if (mounted) setState(() => _shops = shops);
+      } catch (_) {
+        final shops = await LocalDb.shopsLocal();
+        if (mounted) setState(() => _shops = shops);
+      }
+      _loadPendingCounts();
+    }
     List<AppUser> list;
     try {
       list = await widget.api.listCustomers();
       await LocalDb.saveUsers(list);
     } catch (_) {
-      list = await LocalDb.customersFor(widget.me);
+      list = await LocalDb.customersFor(widget.me,
+          shopId: widget.api.currentShopId);
+    }
+    final now = DateTime.now();
+    final todayKey = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    // লোকাল ক্যাশের এন্ট্রি — অফলাইন ফলব্যাকের জন্য, আর অফলাইনে
+    // বানানো পেন্ডিং এন্ট্রি সার্ভারের হিসাবের সাথে মেলাতে।
+    final localByCustomer = <String, List<LedgerEntry>>{};
+    final localPending = <LedgerEntry>[];
+    for (final c in list) {
+      final entries = await LocalDb.ledgerFor(widget.me, customerId: c.id);
+      localByCustomer[c.id] = entries;
+      localPending.addAll(entries.where((e) => e.pendingSync));
+    }
+    // অনলাইনে তালিকার হিসাব সার্ভারের এন্ট্রি থেকেই হবে (ক্যাশও
+    // তাজা করে রাখা হয়) — ক্যাশ ফাঁকা/পুরনো থাকলেও বাকি
+    // থাকা কাস্টমারের গায়ে ভুল "পরিশোধ" ব্যাজ আসবে না।
+    // অফলাইনে লোকাল ক্যাশই ভরসা।
+    Map<String, List<LedgerEntry>> byCustomer;
+    try {
+      final all = await widget.api.listLedger();
+      await LocalDb.replaceLedger(all,
+          shopId: widget.me.isShopkeeper
+              ? widget.api.currentShopId
+              : widget.me.shopId);
+      byCustomer = entriesByCustomer(all, localPending);
+    } catch (_) {
+      byCustomer = localByCustomer;
     }
     final totals = <String, Totals>{};
     final oldestBaki = <String, DateTime?>{};
     final scores = <String, CustomerScore?>{};
-    // লোকাল ফলব্যাকের জন্য আজকের হিসাব + লেনদেনের সেট এখানেই জমা করো।
-    final localHasTx = <String>{};
-    var localTodayB = 0.0, localTodayJ = 0.0;
-    final now = DateTime.now();
-    final todayKey = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final hasTx = <String>{};
+    var todayB = 0.0, todayJ = 0.0;
     for (final c in list) {
-      final entries = await LocalDb.ledgerFor(widget.me, customerId: c.id);
+      final entries = byCustomer[c.id] ?? const <LedgerEntry>[];
       totals[c.id] = Totals.fromEntries(entries);
       DateTime? oldest;
       for (final e in entries) {
         if (e.date == todayKey) {
-          if (e.isBaki) localTodayB += e.amount; else localTodayJ += e.amount;
+          if (e.isBaki) todayB += e.amount; else todayJ += e.amount;
         }
         if (!e.isBaki) continue;
         final d = parseIso(e.date);
         if (oldest == null || d.isBefore(oldest)) oldest = d;
       }
-      if (entries.isNotEmpty) localHasTx.add(c.id);
+      if (entries.isNotEmpty) hasTx.add(c.id);
       oldestBaki[c.id] = oldest;
       scores[c.id] = CustomerScore.compute(entries);
     }
-    // পুরো দোকানের মোট — সার্ভার থেকে একবারে; অফলাইনে লোকাল যোগফল।
-    Totals shopTotals;
-    Totals todayTotals;
-    Set<String> hasTx;
-    try {
-      final all = await widget.api.listLedger();
-      shopTotals = Totals.fromEntries(all);
-      var tb = 0.0, tj = 0.0;
-      hasTx = <String>{};
-      for (final e in all) {
-        hasTx.add(e.customerId);
-        if (e.date == todayKey) {
-          if (e.isBaki) tb += e.amount; else tj += e.amount;
-        }
-      }
-      todayTotals = Totals(tb, tj);
-    } catch (_) {
-      var b = 0.0, j = 0.0;
-      for (final t in totals.values) {
-        b += t.totalBaki;
-        j += t.totalJoma;
-      }
-      shopTotals = Totals(b, j);
-      todayTotals = Totals(localTodayB, localTodayJ);
-      hasTx = localHasTx;
+    // পুরো দোকানের মোট — সব এন্ট্রি মিলিয়ে। হিরোর মোট বাকি
+    // শুধু ধনাত্মক ব্যালেন্সের যোগফল; অগ্রিম অন্যের বাকি কমাবে না।
+    final shopTotals =
+        Totals.fromEntries(byCustomer.values.expand((es) => es).toList());
+    final shopDueTotal =
+        totalDueOf(byCustomer.values.map((es) => Totals.fromEntries(es).balance));
+    if (mounted) {
+      setState(() {
+        _customers = list;
+        _totals = totals;
+        _oldestBaki = oldestBaki;
+        _scores = scores;
+        _shopTotals = shopTotals;
+        _shopDueTotal = shopDueTotal;
+        _todayTotals = Totals(todayB, todayJ);
+        _hasTx = hasTx;
+      });
     }
-    if (mounted) setState(() { _customers = list; _totals = totals; _oldestBaki = oldestBaki; _scores = scores; _shopTotals = shopTotals; _todayTotals = todayTotals; _hasTx = hasTx; });
+  }
+
+  /// অপেক্ষমাণ জমা অনুরোধ ও কর্মচারীর সংখ্যা — হোমের কার্ডে।
+  Future<void> _loadPendingCounts() async {
+    try {
+      final reqs = await widget.api.listJomaRequests();
+      if (mounted) setState(() => _pendingJoma = reqs.length);
+    } catch (_) {}
+    try {
+      final emps = await widget.api.listEmployees();
+      if (mounted) {
+        setState(() =>
+            _pendingEmployees = emps.where((e) => !e.isApproved).length);
+      }
+    } catch (_) {}
+  }
+
+  /// দোকান বদলানো — চলতি দোকান বদলে পুরো হিসাব আবার লোড হয়।
+  Future<void> _switchShop(Shop shop) async {
+    if (shop.id == widget.api.currentShopId) return;
+    await widget.api.setCurrentShop(shop.id);
+    if (mounted) setState(() {});
+    _load();
   }
 
   /// বাকি আছে এমন কাস্টমার — বাকি বেশি প্রথমে।
@@ -1338,8 +1708,9 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
   }
 
   /// দোকান কোড কপি — কাস্টমারকে কোডটা পাঠাতে সুবিধা।
+  /// চলতি দোকানের কোডই কপি হয়।
   Future<void> _copyShopCode() async {
-    final code = widget.me.shopCode;
+    final code = _currentShop?.code ?? widget.me.shopCode;
     if (code == null || code.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: code));
     if (mounted) snack(context, Lang.t('shop_code_copied'));
@@ -1415,6 +1786,54 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
     // পুরো পর্দা একসাথে স্ক্রল হয় — ছোট ডিসপ্লে বা বড় ফন্টে
     // উপরের কার্ডগুলো জায়গা বেশি নিলেও কিছু কেটে/উপরে উঠে
     // যাবে না; বড় ডিসপ্লেতে মাঝখানে সর্বোচ্চ প্রস্থে থাকবে।
+    // কর্মচারীর হোম: শুধু নিজের দোকানের গ্রাহক তালিকা — হিরো,
+    // দোকান কার্ড, রিপোর্ট-বোতাম, নতুন কাস্টমার কিছুই নয়।
+    if (widget.me.isEmployee) {
+      return Scaffold(
+        body: ResponsiveBody(
+          child: CustomScrollView(slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                child: Row(children: [
+                  const Icon(Icons.store, size: 26),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(Lang.t('your_shop'),
+                              style: const TextStyle(
+                                  fontSize: 14, color: Colors.grey)),
+                          Text(widget.me.shopName ?? '',
+                              style: const TextStyle(
+                                  fontSize: 20, fontWeight: FontWeight.bold),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis),
+                        ]),
+                  ),
+                ]),
+              ),
+            ),
+            SliverToBoxAdapter(child: _searchRow(showQr: false)),
+            SliverToBoxAdapter(child: _chipsRow()),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(Lang.t('customers_list_title'),
+                      style: const TextStyle(
+                          fontSize: 18, fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ),
+            _customerSliver(filtered),
+            const SliverToBoxAdapter(child: SizedBox(height: 16)),
+          ]),
+        ),
+      );
+    }
     // গ্রাহক ট্যাব: হিরো ছাড়া — শুধু সার্চ + চিপ + তালিকা + নতুন কাস্টমার।
     if (widget.tab == 1) {
       return Scaffold(
@@ -1434,13 +1853,17 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
         ),
       );
     }
-    // হোম ট্যাব (ছবির ক্রমে): হিরো → দোকান কার্ড → ৩ বোতাম →
-    // সার্চ → চিপ → গ্রাহক তালিকা।
+    // হোম ট্যাব (ছবির ক্রমে): দোকান বদলানো (একাধিক থাকলে) → হিরো
+    // → দোকান কার্ড → অপেক্ষমাণ কার্ড → ৩ বোতাম → সার্চ → চিপ →
+    // গ্রাহক তালিকা।
     return Scaffold(
       body: ResponsiveBody(
         child: CustomScrollView(slivers: [
+          if (_shops.length > 1)
+            SliverToBoxAdapter(child: _shopSwitcher()),
           SliverToBoxAdapter(child: _heroCard()),
           SliverToBoxAdapter(child: _shopCardSection()),
+          SliverToBoxAdapter(child: _pendingCards()),
           SliverToBoxAdapter(child: _actionButtons()),
           SliverToBoxAdapter(child: _searchRow()),
           SliverToBoxAdapter(child: _chipsRow()),
@@ -1461,9 +1884,101 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
     );
   }
 
-  /// হিরো কার্ড — নেট বকেয়া (মোট বাকি − মোট জমা) খুব বড় লাল
-  /// অক্ষরে, যাতে জমা দিলেই উপরের সংখ্যা কমে; নিচে ছোট করে
-  /// মোট জমা আর আজকের জমা।
+  /// দোকান বদলানো — একাধিক দোকান/ব্রাঞ্চ/ব্যবসা থাকলে চিপে বাছাই।
+  /// প্রতিটা দোকানের হিসাব সম্পূর্ণ আলাদা।
+  Widget _shopSwitcher() => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(Lang.t('switch_shop'),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: chipRowHeight(context),
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final s in _shops)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      avatar: s.isVerified
+                          ? const Icon(Icons.verified,
+                              size: 18, color: Color(0xFF1D7BF5))
+                          : const Icon(Icons.store, size: 18),
+                      label: Text(s.name, style: const TextStyle(fontSize: 16)),
+                      selected: s.id == widget.api.currentShopId,
+                      onSelected: (_) => _switchShop(s),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ]),
+      );
+
+  /// অপেক্ষমাণ জমা অনুরোধ ও কর্মচারীর কার্ড — সংখ্যাসহ, চাপলেই
+  /// তালিকা খোলে (অনুমোদন/বাতিল ওখানেই)।
+  Widget _pendingCards() {
+    if (_pendingJoma == 0 && _pendingEmployees == 0) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+      child: Column(children: [
+        if (_pendingJoma > 0)
+          Card(
+            color: Colors.orange.withOpacity(0.14),
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              leading: const Icon(Icons.payments, size: 30, color: Colors.orange),
+              title: Text(
+                  Lang.t('joma_req_waiting_count')
+                      .replaceAll('{count}', bn('$_pendingJoma')),
+                  style: const TextStyle(
+                      fontSize: 17, fontWeight: FontWeight.bold)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => JomaRequestsScreen(
+                          api: widget.api, me: widget.me)),
+                );
+                _load();
+              },
+            ),
+          ),
+        if (_pendingEmployees > 0)
+          Card(
+            color: Colors.blue.withOpacity(0.12),
+            margin: EdgeInsets.zero,
+            child: ListTile(
+              leading: const Icon(Icons.badge, size: 30, color: Colors.blue),
+              title: Text(
+                  Lang.t('employee_waiting_count')
+                      .replaceAll('{count}', bn('$_pendingEmployees')),
+                  style: const TextStyle(
+                      fontSize: 17, fontWeight: FontWeight.bold)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) =>
+                          EmployeesScreen(api: widget.api, me: widget.me)),
+                );
+                _loadPendingCounts();
+              },
+            ),
+          ),
+      ]),
+    );
+  }
+
+  /// হিরো কার্ড — মোট বাকি (শুধু যাদের বাকি আছে তাদের যোগফল;
+  /// কারো অগ্রিম অন্যের বাকি কমাবে না, মোট ঋণাত্মক হবে না) খুব
+  /// বড় লাল অক্ষরে, যাতে জমা দিলেই উপরের সংখ্যা কমে; নিচে
+  /// ছোট করে মোট জমা আর আজকের জমা।
   Widget _heroCard() => Padding(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
         child: Container(
@@ -1489,7 +2004,7 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
             FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
-              child: Text(taka(_shopTotals.balance),
+              child: Text(taka(_shopDueTotal),
                   maxLines: 1,
                   style: const TextStyle(
                       color: Colors.red, fontWeight: FontWeight.bold, fontSize: 44)),
@@ -1530,13 +2045,16 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
         ),
       ]);
 
-  /// দোকান কার্ড — দোকানের নাম + নীল টিক + দোকান কোড (সোনালি চিপ) +
-  /// কপি বোতাম; বামে দোকানদারের নিজের ছোট ছবি (থাকলে)।
-  /// ভেরিফাইড দোকানদারের সার্টিফিকেট বোতামও এখানেই।
+  /// দোকান কার্ড — চলতি দোকানের নাম + নীল টিক + দোকান কোড
+  /// (সোনালি চিপ) + কপি বোতাম; বামে দোকানদারের নিজের ছোট ছবি।
+  /// ভেরিফাইড ব্যাজ/সার্টিফিকেট চলতি দোকানেরই — অন্য দোকানের নয়।
   Widget _shopCardSection() {
+    final shop = _currentShop;
+    final shopName = shop?.name ?? widget.me.shopName ?? widget.me.name;
+    final shopCode = shop?.code ?? widget.me.shopCode;
+    final verified = shop?.isVerified ?? widget.me.isVerified;
     // দোকান কোডও নেই, ভেরিফাইডও নয় — কার্ড দেখানোর কিছু নেই।
-    if ((widget.me.shopCode == null || widget.me.shopCode!.isEmpty) &&
-        !widget.me.isVerified) {
+    if ((shopCode == null || shopCode.isEmpty) && !verified) {
       return const SizedBox.shrink();
     }
     return Padding(
@@ -1553,12 +2071,12 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
             Expanded(
               child: Row(children: [
                 Flexible(
-                  child: Text(widget.me.shopName ?? widget.me.name,
+                  child: Text(shopName,
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis),
                 ),
-                if (widget.me.isVerified) ...[
+                if (verified) ...[
                   const SizedBox(width: 6),
                   const Icon(Icons.verified, color: Color(0xFF1D7BF5), size: 24),
                   const SizedBox(width: 4),
@@ -1568,7 +2086,7 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
               ]),
             ),
           ]),
-          if (widget.me.shopCode != null && widget.me.shopCode!.isNotEmpty) ...[
+          if (shopCode != null && shopCode.isNotEmpty) ...[
             const SizedBox(height: 8),
             Row(children: [
               const Icon(Icons.key, size: 26),
@@ -1577,7 +2095,7 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(Lang.t('your_shop_code'),
                       style: const TextStyle(fontSize: 15, color: Colors.grey)),
-                  Text(widget.me.shopCode!,
+                  Text(shopCode,
                       style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, letterSpacing: 1)),
                 ]),
               ),
@@ -1589,15 +2107,16 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
               ),
             ]),
           ],
-          // ভেরিফাইড সার্টিফিকেট — শুধু ভেরিফাইড দোকানদার পায়।
-          if (widget.me.isVerified) ...[
+          // ভেরিফাইড সার্টিফিকেট — শুধু ভেরিফাইড দোকান পায়,
+          // সার্টিফিকেটে এই দোকানেরই নাম/কোড/তারিখ থাকে।
+          if (verified) ...[
             const SizedBox(height: 10),
             Align(
               alignment: Alignment.centerLeft,
               child: OutlinedButton.icon(
                 onPressed: () => Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => CertificateScreen(me: widget.me)),
+                  MaterialPageRoute(builder: (_) => CertificateScreen(me: widget.me, shop: shop)),
                 ),
                 icon: const Icon(Icons.workspace_premium, size: 22),
                 label: Text(Lang.t('certificate_title'), style: const TextStyle(fontSize: 16)),
@@ -1661,7 +2180,7 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
       );
 
   /// সার্চ বার + পাশে QR স্ক্যান বোতাম (আগের মতোই)।
-  Widget _searchRow() => Padding(
+  Widget _searchRow({bool showQr = true}) => Padding(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
         child: Row(children: [
           Expanded(
@@ -1670,8 +2189,9 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
               onChanged: (v) => setState(() => _q = v),
             ),
           ),
-          const SizedBox(width: 8),
+          if (showQr) const SizedBox(width: 8),
           // QR স্ক্যান — কাস্টমারের QR কার্ড স্ক্যান করলে তার হিসাব খুলবে।
+          if (showQr)
           IconButton(
             iconSize: 32,
             icon: const Icon(Icons.qr_code_scanner),
@@ -1777,8 +2297,9 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
             Lang.t('old_due_days').replaceAll('{days}', bn('$oldDays')),
             Colors.red,
           ),
-        // বাকি ০ আর অন্তত একটা লেনদেন আছে — পরিশোধ সম্পন্ন।
-        if (t.balance == 0 && _hasTx.contains(cust.id))
+        // পরিশোধ সম্পন্ন — শুধু ব্যালেন্স সত্যিই ০ আর লেনদেন
+        // থাকলে; বাকি বা অগ্রিম থাকলে কখনো নয়।
+        if (showPaidOffBadge(t, _hasTx.contains(cust.id)))
           _tileChip(Lang.t('paid_off'), Colors.green),
       ],
     );
@@ -1787,12 +2308,16 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
       child: Text(bn(cust.phone), style: const TextStyle(fontSize: 15)),
     );
     // বাকির টাকা বড় অঙ্ক হলেও মাপমতো ছোট হয়ে বসবে, নামের
-    // জায়গা পুরোটা খেয়ে ফেলবে না।
+    // জায়গা পুরোটা খেয়ে ফেলবে না। অগ্রিম থাকলে মাইনাস বাকি
+    // নয় — "অগ্রিম ৳X" সবুজে।
     final dueAmount = ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 128),
       child: FittedBox(
         fit: BoxFit.scaleDown,
-        child: Text(Lang.t('due_amount').replaceAll('{amount}', taka(t.balance)),
+        child: Text(
+            t.hasAdvance
+                ? Lang.t('advance_amount').replaceAll('{amount}', taka(t.advance))
+                : Lang.t('due_amount').replaceAll('{amount}', taka(t.balance)),
             maxLines: 1,
             style: TextStyle(
                 color: t.balance > 0 ? Colors.red : Colors.green,
@@ -1972,7 +2497,8 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
             tooltip: Lang.t('call_tooltip'),
             onPressed: () => _call(cust.phone),
           ),
-          if (_balance > 0)
+          // রিমাইন্ডার শুধু দোকানদার পাঠাবেন — কর্মচারী নয়।
+          if (_balance > 0 && !widget.me.isEmployee)
             IconButton(
               iconSize: 28,
               icon: const Icon(Icons.message),
