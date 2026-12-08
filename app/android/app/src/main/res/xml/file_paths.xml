@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ইন-অ্যাপ আপডেটের ডাউনলোড করা APK ইনস্টল করার জন্য।
+     শুধু অ্যাপের নিজের external files-এর updates/ ফোল্ডার। -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <external-files-path name="updates" path="updates/" />
+</paths>
