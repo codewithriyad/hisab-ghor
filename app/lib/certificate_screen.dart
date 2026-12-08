@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'lang.dart';
 import 'models.dart';
 import 'pdf_share.dart';
+import 'responsive.dart';
 import 'utils.dart';
 
 /// ভেরিফাইড সার্টিফিকেট — অনুমোদিত ডিজাইন (ক্রিম কাগজ, সোনালি বর্ডার,
@@ -96,7 +97,14 @@ class CertificateView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final certNo = certificateNumber(shopCode: shopCode, verifiedDate: verifiedDate);
-    return SizedBox(
+    // সার্টিফিকেট ছাপার কাগজের মতো স্থির মাপের (560×792) — ফোনের
+    // বড় ফন্ট সেটিংয়ে লেখা বড় হয়ে গেলে ভেতরের লেআউট ভেঙে যেত,
+    // তাই এখানে ফন্টের মাপ সবসময় নকশার মাপেই থাকে (স্ক্রিন ও
+    // PDF দুই জায়গাতেই একই দেখায়)।
+    return MediaQuery.withClampedTextScaling(
+      minScaleFactor: 1,
+      maxScaleFactor: 1,
+      child: SizedBox(
       width: certWidth,
       height: certHeight,
       child: Container(
@@ -182,6 +190,7 @@ class CertificateView extends StatelessWidget {
           ),
         ),
       ),
+      ),
     );
   }
 }
@@ -226,29 +235,44 @@ class _CertificateScreenState extends State<CertificateScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(Lang.t('certificate_title'), style: const TextStyle(fontSize: 20))),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: LayoutBuilder(builder: (context, constraints) {
-          final w = constraints.maxWidth;
-          return Center(
-            child: SizedBox(
-              width: w,
-              height: w * 1.4142,
-              child: FittedBox(
-                fit: BoxFit.fill,
-                child: SizedBox(width: certWidth, height: certHeight, child: _view),
+      appBar: AppBar(
+          title: Text(Lang.t('certificate_title'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 20))),
+      // বড় ডিসপ্লেতে সার্টিফিকেট অস্বাভাবিক বড় হবে না — মাঝখানে
+      // সর্বোচ্চ প্রস্থে থাকবে; ছোট ফোনে পুরো প্রস্থেই বসবে।
+      body: ResponsiveBody(
+        maxWidth: 620,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: LayoutBuilder(builder: (context, constraints) {
+            final w = constraints.maxWidth;
+            return Center(
+              child: SizedBox(
+                width: w,
+                height: w * 1.4142,
+                child: FittedBox(
+                  fit: BoxFit.fill,
+                  child: SizedBox(width: certWidth, height: certHeight, child: _view),
+                ),
               ),
-            ),
-          );
-        }),
+            );
+          }),
+        ),
       ),
-      bottomNavigationBar: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        child: FilledButton.icon(
-          onPressed: _sharePdf,
-          icon: const Icon(Icons.picture_as_pdf, size: 24),
-          label: Text(Lang.t('certificate_pdf'), style: const TextStyle(fontSize: 17)),
+      bottomNavigationBar: Center(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 620),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            child: FilledButton.icon(
+              onPressed: _sharePdf,
+              icon: const Icon(Icons.picture_as_pdf, size: 24),
+              label: Text(Lang.t('certificate_pdf'), style: const TextStyle(fontSize: 17)),
+            ),
+          ),
         ),
       ),
     );

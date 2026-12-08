@@ -17,6 +17,22 @@ String? normalizeShopCode(String raw) {
   return 'HG-$digits';
 }
 
+/// সার্ভারের এরর — স্ট্যাটাস কোডসহ, যাতে সেশন শেষ (401) বা
+/// অ্যাকাউন্ট বন্ধ (403) আর নেটওয়ার্ক এরর আলাদা করা যায়।
+class ApiException implements Exception {
+  final int statusCode;
+  final String message;
+  const ApiException(this.statusCode, this.message);
+
+  /// সার্ভার স্পষ্টভাবে সেশন বাতিল করেছে — তখনই শুধু লগআউট হবে।
+  /// (401: টোকেন নেই/মেয়াদ শেষ/ইউজার নেই; 403 "বন্ধ": ব্লক করা।)
+  bool get sessionDead =>
+      statusCode == 401 || (statusCode == 403 && message.contains('বন্ধ'));
+
+  @override
+  String toString() => message;
+}
+
 class ApiClient {
   static const defaultServerUrl = 'https://hisabghor.swaptechbd.com/api';
   static const _kToken = 'jwt_token';
@@ -138,6 +154,22 @@ class ApiClient {
     }
   }
 
+  /// চালু হওয়ার সময় সেশন যাচাই — তাজা তথ্য এলে ক্যাশ আপডেট হয়।
+  /// dead=true শুধু সার্ভার স্পষ্টভাবে 401/অ্যাকাউন্ট বন্ধ বললে;
+  /// নেটওয়ার্ক এররে dead=false, লগইন যেমন আছে তেমনই থাকবে।
+  Future<({AppUser? user, bool dead})> checkSession() async {
+    try {
+      final res = await _req('GET', '/me');
+      final user = AppUser.fromJson(res['user']);
+      await saveUser(user);
+      return (user: user, dead: false);
+    } on ApiException catch (e) {
+      return (user: null, dead: e.sessionDead);
+    } catch (_) {
+      return (user: null, dead: false);
+    }
+  }
+
   /// PDF হেডারের দোকানের তথ্য — দোকানদারের নিজের, কাস্টমারের
   /// ক্ষেত্রে তার দোকানের (নিজের দোকানটাই — কোনো তালিকা নয়)।
   Future<({String name, String phone, String address, bool verified})> shopHeader(AppUser me) async {
@@ -205,7 +237,11 @@ class ApiClient {
     }
     final decoded = r.body.isEmpty ? <String, dynamic>{} : jsonDecode(r.body);
     if (r.statusCode >= 400) {
-      throw Exception(decoded is Map ? (decoded['error'] ?? Lang.t('server_error').replaceAll('{code}', '${r.statusCode}')) : Lang.t('server_error_plain'));
+      throw ApiException(
+          r.statusCode,
+          decoded is Map
+              ? '${decoded['error'] ?? Lang.t('server_error').replaceAll('{code}', '${r.statusCode}')}'
+              : Lang.t('server_error_plain'));
     }
     return decoded is Map<String, dynamic> ? decoded : {'data': decoded};
   }

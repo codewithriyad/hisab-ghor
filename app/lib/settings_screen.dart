@@ -16,6 +16,7 @@ import 'local_db.dart';
 import 'models.dart';
 import 'notify_service.dart';
 import 'profile_photo.dart';
+import 'responsive.dart';
 import 'sms_service.dart';
 import 'update_check.dart';
 import 'utils.dart';
@@ -122,6 +123,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final source = await showDialog<ImageSource>(
       context: context,
       builder: (c) => SimpleDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
         title: Text(Lang.t('photo_choose')),
         children: [
           SimpleDialogOption(
@@ -182,6 +184,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
         title: Text(Lang.t('photo_remove_confirm'),
             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
         actions: [
@@ -439,6 +442,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final picked = await showDialog<Map<String, dynamic>>(
         context: context,
         builder: (c) => SimpleDialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
           title: Text(Lang.t('which_backup_restore')),
           children: files.map((f) => SimpleDialogOption(
                 onPressed: () => Navigator.pop(c, f),
@@ -518,8 +522,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       5: 'weekday_fri',
     };
     return Scaffold(
-      appBar: AppBar(title: Text(Lang.t('settings_backup'))),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
+      appBar: AppBar(
+          title: Text(Lang.t('settings_backup'),
+              maxLines: 1, overflow: TextOverflow.ellipsis)),
+      // বড় ডিসপ্লেতে মাঝখানে সর্বোচ্চ প্রস্থে থাকবে।
+      body: ResponsiveBody(
+        child: ListView(padding: const EdgeInsets.all(16), children: [
         // ১. ভাষা / Language
         _sectionTitle(Lang.t('language_section')),
         SegmentedButton<String>(
@@ -875,7 +883,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               style: const TextStyle(fontSize: 13, color: Colors.grey)),
         ),
         const SizedBox(height: 8),
-      ]),
+        ]),
+      ),
     );
   }
 

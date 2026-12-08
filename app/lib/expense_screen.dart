@@ -3,6 +3,7 @@ import 'api.dart';
 import 'lang.dart';
 import 'local_db.dart';
 import 'models.dart';
+import 'responsive.dart';
 import 'screens.dart';
 import 'utils.dart';
 
@@ -66,9 +67,12 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(builder: (c, setS) => AlertDialog(
+            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
             title: Text(Lang.t('new_expense'),
                 style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-            content: SingleChildScrollView(
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 TextField(
                   controller: amountCtrl,
@@ -105,6 +109,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
                   decoration: InputDecoration(labelText: Lang.t('note_short'), border: const OutlineInputBorder()),
                 ),
               ]),
+              ),
             ),
             actions: [
               TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Lang.t('cancel'), style: const TextStyle(fontSize: 16))),
@@ -136,10 +141,14 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
         title: Text(Lang.t('delete_expense_title'),
             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-        content: Text('${expenseCategoryLabel(e.category)} — ${taka(e.amount)} (${bnDate(parseIso(e.date))})',
-            style: const TextStyle(fontSize: 16)),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Text('${expenseCategoryLabel(e.category)} — ${taka(e.amount)} (${bnDate(parseIso(e.date))})',
+              style: const TextStyle(fontSize: 16)),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Lang.t('no'), style: const TextStyle(fontSize: 16))),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Lang.t('yes_delete'), style: const TextStyle(fontSize: 16))),
@@ -158,22 +167,33 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
   Widget build(BuildContext context) {
     final items = _monthItems;
     return Scaffold(
-      appBar: AppBar(title: Text(Lang.t('expense_book'))),
+      appBar: AppBar(
+          title: Text(Lang.t('expense_book'),
+              maxLines: 1, overflow: TextOverflow.ellipsis)),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _addExpense,
         icon: const Icon(Icons.add),
         label: Text(Lang.t('add_expense')),
       ),
-      body: Column(children: [
-        Padding(
+      // পুরো পর্দা একসাথে স্ক্রল হয় — ছোট ডিসপ্লে/বড় ফন্টে কিছু
+      // কেটে যাবে না; বড় ডিসপ্লেতে মাঝখানে সর্বোচ্চ প্রস্থে থাকবে।
+      body: ResponsiveBody(
+        child: CustomScrollView(slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
           padding: const EdgeInsets.all(16),
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             IconButton(
               icon: const Icon(Icons.chevron_left),
               onPressed: () => setState(() => _month = DateTime(_month.year, _month.month - 1)),
             ),
-            Text(bnMonthYear(_month),
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            Flexible(
+              child: Text(bnMonthYear(_month),
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            ),
             IconButton(
               icon: const Icon(Icons.chevron_right),
               onPressed: () {
@@ -185,48 +205,72 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
               },
             ),
           ]),
+          ),
         ),
-        Container(
+        SliverToBoxAdapter(
+          child: Container(
           margin: const EdgeInsets.symmetric(horizontal: 16),
           padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
           decoration: BoxDecoration(
               color: Colors.orange.withOpacity(0.12),
               borderRadius: BorderRadius.circular(16)),
+          // বড় অঙ্ক/বড় ফন্টে লেখা যেন কেটে না যায়।
           child: Column(children: [
-            Text(Lang.t('month_total_expense'),
-                style: const TextStyle(color: Colors.orange, fontSize: 16, fontWeight: FontWeight.w600)),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(Lang.t('month_total_expense'),
+                  maxLines: 1,
+                  style: const TextStyle(color: Colors.orange, fontSize: 16, fontWeight: FontWeight.w600)),
+            ),
             const SizedBox(height: 4),
-            Text(taka(_monthTotal),
-                style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.bold, fontSize: 30)),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(taka(_monthTotal),
+                  maxLines: 1,
+                  style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.bold, fontSize: 30)),
+            ),
           ]),
+          ),
         ),
-        if (_loading) const LinearProgressIndicator(),
-        Expanded(
-          child: items.isEmpty
-              ? Center(child: Text(Lang.t('no_expenses_month'), style: const TextStyle(fontSize: 16)))
-              : ListView.builder(
+        if (_loading)
+          const SliverToBoxAdapter(child: LinearProgressIndicator()),
+        if (items.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(child: Text(Lang.t('no_expenses_month'), style: const TextStyle(fontSize: 16))),
+          )
+        else
+          SliverList.builder(
                   itemCount: items.length,
                   itemBuilder: (c, i) {
                     final e = items[i];
                     return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                       leading: CircleAvatar(
                         backgroundColor: Colors.orange.shade100,
                         child: const Icon(Icons.receipt_long, color: Colors.orange),
                       ),
                       title: Text('${expenseCategoryLabel(e.category)}  ${taka(e.amount)}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
                       subtitle: Text(
                           '${bnDate(parseIso(e.date))}${e.note.isEmpty ? '' : ' — ${e.note}'}',
                           style: const TextStyle(fontSize: 15)),
                       trailing: IconButton(
                         icon: const Icon(Icons.delete, color: Colors.red),
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.all(6),
+                        constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
                         onPressed: () => _delete(e),
                       ),
                     );
                   },
                 ),
-        ),
-      ]),
+        // যোগ করার বোতামের নিচে শেষ খরচ যেন ঢাকা না পড়ে।
+        const SliverToBoxAdapter(child: SizedBox(height: 88)),
+        ]),
+      ),
     );
   }
 }

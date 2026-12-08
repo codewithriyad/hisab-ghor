@@ -66,7 +66,38 @@ class _HisabGhorAppState extends State<HisabGhorApp> {
     // ফোর্স অটো-আপডেট — অ্যাপ চালু হলেই চেক শুরু (লগইন স্ক্রিনেও
     // চলে); resume/টাইমার/ম্যানুয়াল চেক সার্ভিস নিজে সামলায়।
     UpdateService.instance.start();
+    // আগের লগইন থাকলে সাথে সাথে লগইন অবস্থায় খোলো (অফলাইনেও) —
+    // নিজে লগআউট না দিলে লগইন থাকবেই। পেছনে সার্ভার থেকে যাচাই
+    // + সিঙ্ক হবে; সার্ভার সেশন বাতিল বললেই শুধু লগআউট হবে।
+    if (api.token != null && api.me != null) {
+      me = api.me;
+      _restoreSession();
+    }
     setState(() => _loading = false);
+  }
+
+  /// রিস্টোর করা সেশনের পেছনের যাচাই — তাজা তথ্য আনা + সিঙ্ক।
+  /// নেটওয়ার্ক এররে কিছুই হয় না (লগইন থাকে); সার্ভার স্পষ্টভাবে
+  /// 401/অ্যাকাউন্ট বন্ধ বললেই সেশন মুছে লগইন স্ক্রিনে যায়।
+  Future<void> _restoreSession() async {
+    final r = await api.checkSession();
+    if (!mounted) return;
+    if (r.dead) {
+      await api.clearSession();
+      if (mounted) {
+        setState(() {
+          me = null;
+          _syncMsg = '';
+        });
+      }
+      return;
+    }
+    if (r.user != null) setState(() => me = r.user);
+    final user = me;
+    if (user != null) {
+      final msg = await SyncService(api).sync(user);
+      if (mounted && me != null) setState(() => _syncMsg = msg);
+    }
   }
 
   Future<void> _setDark(bool v) async {
@@ -200,8 +231,11 @@ class OwnerWebNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // বড় ডিসপ্লেতে মাঝখানে সর্বোচ্চ প্রস্থে থাকবে।
     return Center(
-      child: SingleChildScrollView(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Icon(Icons.store, size: 64, color: Color(0xFFC9A227)),
@@ -219,8 +253,12 @@ class OwnerWebNotice extends StatelessWidget {
               color: const Color(0xFF12211D),
               borderRadius: BorderRadius.circular(16),
             ),
-            child: const Text('hisabghor.swaptechbd.com',
-                style: TextStyle(color: Color(0xFFC9A227), fontSize: 18, fontWeight: FontWeight.bold)),
+            child: const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text('hisabghor.swaptechbd.com',
+                  maxLines: 1,
+                  style: TextStyle(color: Color(0xFFC9A227), fontSize: 18, fontWeight: FontWeight.bold)),
+            ),
           ),
           const SizedBox(height: 16),
           Text(Lang.t('owner_panel_note'),
@@ -232,6 +270,7 @@ class OwnerWebNotice extends StatelessWidget {
             label: Text(Lang.t('logout_btn'), style: const TextStyle(fontSize: 16)),
           ),
         ]),
+        ),
       ),
     );
   }
@@ -338,12 +377,16 @@ class _HomeScreenState extends State<HomeScreen> {
         // গাঢ় সবুজ হেডার — সোনালি "হিসাব ঘর" + দোকানের নাম/নিজের নাম।
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(Lang.t('app_name'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                   color: Color(0xFFC9A227), fontWeight: FontWeight.bold)),
           Text(
               me.isShopkeeper
                   ? (me.shopName ?? me.name)
                   : '${me.name} • ${me.roleBn}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 14)),
         ]),
         // মালিকের জন্য সিঙ্ক/সেটিংস নেই — তার কাজ শুধু ওয়েবসাইটে।

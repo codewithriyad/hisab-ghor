@@ -3,6 +3,7 @@ import 'api.dart';
 import 'lang.dart';
 import 'local_db.dart';
 import 'models.dart';
+import 'responsive.dart';
 import 'utils.dart';
 
 /// দিন শেষে ক্যাশ মেলানো — শুধু দোকানদারের জন্য।
@@ -98,9 +99,13 @@ class _DayCloseScreenState extends State<DayCloseScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(Lang.t('day_close_title'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
       ),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
+      // বড় ডিসপ্লেতে মাঝখানে সর্বোচ্চ প্রস্থে থাকবে।
+      body: ResponsiveBody(
+        child: ListView(padding: const EdgeInsets.all(16), children: [
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           IconButton(
             icon: const Icon(Icons.chevron_left, size: 28),
@@ -110,7 +115,8 @@ class _DayCloseScreenState extends State<DayCloseScreen> {
               _load();
             }),
           ),
-          TextButton.icon(
+          Flexible(
+            child: TextButton.icon(
             onPressed: () async {
               final picked = await showDatePicker(
                 context: context,
@@ -129,8 +135,11 @@ class _DayCloseScreenState extends State<DayCloseScreen> {
             icon: const Icon(Icons.calendar_today),
             label: Text(
                 isToday ? Lang.t('today') : bnDate(_day),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style:
                     const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            ),
           ),
           IconButton(
             icon: const Icon(Icons.chevron_right, size: 28),
@@ -164,18 +173,27 @@ class _DayCloseScreenState extends State<DayCloseScreen> {
           decoration: BoxDecoration(
               color: Colors.teal.withOpacity(0.12),
               borderRadius: BorderRadius.circular(16)),
+          // বড় অঙ্ক/বড় ফন্টে লেখা যেন কেটে না যায়।
           child: Column(children: [
-            Text(Lang.t('day_cash_expected'),
-                style: const TextStyle(
-                    color: Colors.teal,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600)),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(Lang.t('day_cash_expected'),
+                  maxLines: 1,
+                  style: const TextStyle(
+                      color: Colors.teal,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600)),
+            ),
             const SizedBox(height: 6),
-            Text(taka(_cashExpected),
-                style: const TextStyle(
-                    color: Colors.teal,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 30)),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(taka(_cashExpected),
+                  maxLines: 1,
+                  style: const TextStyle(
+                      color: Colors.teal,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 30)),
+            ),
           ]),
         ),
         const SizedBox(height: 16),
@@ -214,7 +232,8 @@ class _DayCloseScreenState extends State<DayCloseScreen> {
                   fontWeight: FontWeight.bold),
             ),
           ),
-      ]),
+        ]),
+      ),
     );
   }
 
@@ -230,9 +249,23 @@ class _DayCloseScreenState extends State<DayCloseScreen> {
                       color: color,
                       fontSize: 17,
                       fontWeight: FontWeight.w600))),
-          Text(value,
-              style: TextStyle(
-                  color: color, fontWeight: FontWeight.bold, fontSize: 24)),
+          const SizedBox(width: 8),
+          // বড় অঙ্ক মাপমতো ছোট হয়ে বসবে, লেবেলের উপরে উঠবে না।
+          Flexible(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Text(value,
+                    maxLines: 1,
+                    style: TextStyle(
+                        color: color,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 24)),
+              ),
+            ),
+          ),
         ]),
       );
 
@@ -241,9 +274,20 @@ class _DayCloseScreenState extends State<DayCloseScreen> {
         child: Row(children: [
           Expanded(
               child: Text(label, style: const TextStyle(fontSize: 16))),
-          Text(taka(amount),
-              style:
-                  const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Text(taka(amount),
+                    maxLines: 1,
+                    style: const TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.w600)),
+              ),
+            ),
+          ),
         ]),
       );
 }

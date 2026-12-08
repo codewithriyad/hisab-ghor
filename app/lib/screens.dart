@@ -15,12 +15,20 @@ import 'pdf_share.dart';
 import 'printable_views.dart';
 import 'profile_photo.dart';
 import 'qr_card.dart';
+import 'responsive.dart';
 import 'score.dart';
 import 'sms_service.dart';
 import 'utils.dart';
 
 void snack(BuildContext c, String m) =>
     ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(m)));
+
+/// চিপের সারির উচ্চতা — ফোনে বড় ফন্ট সেটিং থাকলে চিপ যেন
+/// উপর-নিচে কেটে না যায়, উচ্চতা ফন্টের মাপ অনুযায়ী বাড়ে।
+double chipRowHeight(BuildContext context) {
+  final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+  return (44 * scale).clamp(44, 64).toDouble();
+}
 
 // ---------------- লগইন ----------------
 
@@ -67,7 +75,10 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: SingleChildScrollView(
+        // বড় ডিসপ্লেতে ফর্ম মাঝখানে সর্বোচ্চ প্রস্থে থাকবে।
+        child: ResponsiveBody(
+          maxWidth: 480,
+          child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const SizedBox(height: 40),
@@ -112,6 +123,7 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Text(Lang.t('create_account'), style: const TextStyle(fontSize: 16)),
             ),
           ]),
+          ),
         ),
       ),
     );
@@ -176,9 +188,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(Lang.t('create_account'))),
+      appBar: AppBar(
+          title: Text(Lang.t('create_account'),
+              maxLines: 1, overflow: TextOverflow.ellipsis)),
       body: SafeArea(
-        child: SingleChildScrollView(
+        // বড় ডিসপ্লেতে ফর্ম মাঝখানে সর্বোচ্চ প্রস্থে থাকবে।
+        child: ResponsiveBody(
+          maxWidth: 480,
+          child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             SegmentedButton<String>(
@@ -247,6 +264,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
             ),
           ]),
+          ),
         ),
       ),
     );
@@ -270,14 +288,23 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
   await showDialog(
     context: context,
     builder: (c) => StatefulBuilder(builder: (c, setS) => AlertDialog(
+          // ছোট ফোনে ডায়ালগ যেন যথেষ্ট চওড়া হয় (লেবেল কেটে না
+          // যায়), বড় ডিসপ্লেতে যেন অস্বাভাবিক টেনে না যায়।
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
           title: Text(existing == null ? Lang.t('new_entry').replaceAll('{name}', customer.name) : Lang.t('edit_entry'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-          content: SingleChildScrollView(
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               SegmentedButton<String>(
                 segments: [
-                  ButtonSegment(value: 'baki', label: Text(Lang.t('baki_took'))),
-                  ButtonSegment(value: 'joma', label: Text(Lang.t('joma_gave'))),
+                  // কাস্টমার নিজের প্যানেলে প্রথম পুরুষে দেখবে
+                  // ("বাকি নিলাম"), দোকানদার আগের মতোই।
+                  ButtonSegment(value: 'baki', label: Text(Lang.t(me.isCustomer ? 'baki_took_me' : 'baki_took'))),
+                  ButtonSegment(value: 'joma', label: Text(Lang.t(me.isCustomer ? 'joma_gave_me' : 'joma_gave'))),
                 ],
                 selected: {type},
                 onSelectionChanged: (s) => setS(() {
@@ -289,7 +316,7 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
               if (type == 'joma') ...[
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(Lang.t('how_paid'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                  child: Text(Lang.t(me.isCustomer ? 'how_paid_me' : 'how_paid'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                 ),
                 const SizedBox(height: 6),
                 SegmentedButton<String>(
@@ -373,6 +400,7 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
                 decoration: InputDecoration(labelText: Lang.t('note_label'), border: const OutlineInputBorder()),
               ),
             ]),
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c), child: Text(Lang.t('cancel'), style: const TextStyle(fontSize: 16))),
@@ -423,8 +451,9 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
                       {...body, 'local_id': localId, 'id': localId});
                   snack(c, Lang.t('saved_offline'));
                 }
-                // জমা সংরক্ষণ হলে সাথে সাথে রসিদ দেখাও (বাকির ক্ষেত্রে নয়)।
-                if (type == 'joma') {
+                // জমা সংরক্ষণ হলে সাথে সাথে রসিদ দেখাও (বাকির ক্ষেত্রে
+                // নয়) — রসিদ শুধু দোকানদার দেখবে, কাস্টমার নয়।
+                if (type == 'joma' && me.isShopkeeper) {
                   final entries = await LocalDb.ledgerFor(me, customerId: customer.id);
                   final bal = Totals.fromEntries(entries).balance;
                   final shop = await api.shopHeader(me);
@@ -506,10 +535,14 @@ class _LedgerViewState extends State<LedgerView> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
         title: Text(Lang.t('delete_entry_title'),
             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-        content: Text('${e.isBaki ? Lang.t('baki') : Lang.t('joma')} ${taka(e.amount)} — ${bnDate(parseIso(e.date))}',
-            style: const TextStyle(fontSize: 16)),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Text('${e.isBaki ? Lang.t('baki') : Lang.t('joma')} ${taka(e.amount)} — ${bnDate(parseIso(e.date))}',
+              style: const TextStyle(fontSize: 16)),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Lang.t('no'), style: const TextStyle(fontSize: 16))),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Lang.t('yes_delete'), style: const TextStyle(fontSize: 16))),
@@ -554,11 +587,16 @@ class _LedgerViewState extends State<LedgerView> {
         icon: const Icon(Icons.add),
         label: Text(Lang.t('add_entry'), style: const TextStyle(fontSize: 16)),
       ),
-      body: Column(children: [
-      // দোকানদারের অবস্থা (Shop Status) — শুধু কাস্টমার নিজের দোকানেরটা দেখে:
-      // দোকানের নাম + ভেরিফাইড হলে নীল টিক, না হলে "ভেরিফাইড নয়"।
-      if (widget.me.isCustomer && _shop != null)
-        Padding(
+      // পুরো পর্দা একসাথে স্ক্রল হয় — ছোট ডিসপ্লে বা বড় ফন্টে
+      // উপরের কার্ডগুলো জায়গা বেশি নিলেও কিছু কেটে/উপরে উঠে
+      // যাবে না; বড় ডিসপ্লেতে মাঝখানে সর্বোচ্চ প্রস্থে থাকবে।
+      body: ResponsiveBody(
+        child: CustomScrollView(slivers: [
+        // দোকানদারের অবস্থা (Shop Status) — শুধু কাস্টমার নিজের দোকানেরটা দেখে:
+        // দোকানের নাম + ভেরিফাইড হলে নীল টিক, না হলে "ভেরিফাইড নয়"।
+        if (widget.me.isCustomer && _shop != null)
+          SliverToBoxAdapter(
+            child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
@@ -593,11 +631,13 @@ class _LedgerViewState extends State<LedgerView> {
               ),
             ]),
           ),
-        ),
-      if (widget.hero)
-        // কাস্টমারের নিজের হোমের হিরো — নিজের বাকি বড় করে,
-        // নিচে ছোট করে মোট বাকি/মোট জমা; বামে নিজের ছবি।
-        Padding(
+          ),
+          ),
+        if (widget.hero)
+          // কাস্টমারের নিজের হোমের হিরো — নিজের বাকি বড় করে,
+          // নিচে ছোট করে মোট বাকি/মোট জমা; বামে নিজের ছবি।
+          SliverToBoxAdapter(
+            child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
           child: Container(
             width: double.infinity,
@@ -620,13 +660,21 @@ class _LedgerViewState extends State<LedgerView> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(widget.customer.name,
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis),
                   const SizedBox(height: 2),
                   Text(Lang.t('your_due'), style: const TextStyle(fontSize: 15)),
-                  Text(taka(totals.balance),
-                      style: TextStyle(
-                          color: totals.balance > 0 ? Colors.red : Colors.green,
-                          fontWeight: FontWeight.bold, fontSize: 36)),
+                  // বড় অঙ্ক ছোট ডিসপ্লে/বড় ফন্টে যেন কেটে না যায় —
+                  // দরকার হলে মাপমতো ছোট হয়ে বসবে।
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(taka(totals.balance),
+                        maxLines: 1,
+                        style: TextStyle(
+                            color: totals.balance > 0 ? Colors.red : Colors.green,
+                            fontWeight: FontWeight.bold, fontSize: 36)),
+                  ),
                   const SizedBox(height: 6),
                   Text('${Lang.t('total_baki')} ${taka(totals.totalBaki)}  •  ${Lang.t('total_joma')} ${taka(totals.totalJoma)}',
                       style: const TextStyle(fontSize: 15)),
@@ -634,9 +682,11 @@ class _LedgerViewState extends State<LedgerView> {
               ),
             ]),
           ),
-        )
-      else
-        Padding(
+            ),
+          )
+        else
+          SliverToBoxAdapter(
+            child: Padding(
           padding: const EdgeInsets.all(16),
           child: Row(children: [
             Expanded(child: _sumCard(Lang.t('total_baki'), totals.totalBaki, Colors.red)),
@@ -645,10 +695,12 @@ class _LedgerViewState extends State<LedgerView> {
             const SizedBox(width: 10),
             Expanded(child: _sumCard(Lang.t('balance_due'), totals.balance, Colors.orange)),
           ]),
-        ),
-      if (monthList.length > 1)
-        SizedBox(
-          height: 40,
+            ),
+          ),
+        if (monthList.length > 1)
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: chipRowHeight(context),
           child: ListView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -672,10 +724,12 @@ class _LedgerViewState extends State<LedgerView> {
                 ),
             ],
           ),
-        ),
-      // পুরো হিসাব PDF করে পাঠানো (WhatsApp/শেয়ার)।
-      if (_entries.isNotEmpty)
-        Padding(
+            ),
+          ),
+        // পুরো হিসাব PDF করে পাঠানো (WhatsApp/শেয়ার)।
+        if (_entries.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
           child: Align(
             alignment: Alignment.centerRight,
@@ -701,16 +755,22 @@ class _LedgerViewState extends State<LedgerView> {
               label: Text(Lang.t('send_pdf'), style: const TextStyle(fontSize: 16)),
             ),
           ),
-        ),
-      if (_loading) const LinearProgressIndicator(),
-      Expanded(
-        child: visible.isEmpty
-            ? Center(child: Text(Lang.t('no_entries'), style: const TextStyle(fontSize: 16)))
-            : ListView.builder(
-                itemCount: visible.length,
-                itemBuilder: (c, i) {
-                  final e = visible[i];
-                  return ListTile(
+            ),
+          ),
+        if (_loading)
+          const SliverToBoxAdapter(child: LinearProgressIndicator()),
+        if (visible.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(child: Text(Lang.t('no_entries'), style: const TextStyle(fontSize: 16))),
+          )
+        else
+          SliverList.builder(
+            itemCount: visible.length,
+            itemBuilder: (c, i) {
+              final e = visible[i];
+              return ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                     leading: CircleAvatar(
                       radius: 28,
                       backgroundColor: e.isBaki ? Colors.red.shade100 : Colors.green.shade100,
@@ -718,6 +778,8 @@ class _LedgerViewState extends State<LedgerView> {
                           size: 28, color: e.isBaki ? Colors.red : Colors.green),
                     ),
                     title: Text('${e.isBaki ? Lang.t('baki') : Lang.t('joma')}  ${taka(e.amount)}${e.pendingSync ? '  • ${Lang.t('sync_pending')}' : ''}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
                     subtitle: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -749,27 +811,47 @@ class _LedgerViewState extends State<LedgerView> {
                     ),
                     trailing: _canEditEntry(e)
                         ? Row(mainAxisSize: MainAxisSize.min, children: [
-                            IconButton(icon: const Icon(Icons.edit, size: 26), onPressed: () async {
-                              if (await showEntryDialog(context, widget.api, widget.me, widget.customer, existing: e)) _load();
-                            }),
-                            IconButton(icon: const Icon(Icons.delete, size: 26, color: Colors.red), onPressed: () => _delete(e)),
+                            IconButton(
+                                icon: const Icon(Icons.edit, size: 26),
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.all(6),
+                                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                                onPressed: () async {
+                                  if (await showEntryDialog(context, widget.api, widget.me, widget.customer, existing: e)) _load();
+                                }),
+                            IconButton(
+                                icon: const Icon(Icons.delete, size: 26, color: Colors.red),
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.all(6),
+                                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                                onPressed: () => _delete(e)),
                           ])
                         : null,
-                  );
-                },
-              ),
+              );
+            },
+          ),
+        // যোগ করার বোতামের নিচে শেষ এন্ট্রি যেন ঢাকা না পড়ে।
+        const SliverToBoxAdapter(child: SizedBox(height: 88)),
+        ]),
       ),
-      ]),
     );
   }
 
   Widget _sumCard(String label, double amount, Color color) => Container(
         padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 8),
         decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(16)),
+        // বড় অঙ্ক/বড় ফন্টে লেখা যেন কার্ডের বাইরে কেটে না যায় —
+        // দরকার হলে মাপমতো ছোট হয়ে বসবে।
         child: Column(children: [
-          Text(label, style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w600)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(label, maxLines: 1, style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w600)),
+          ),
           const SizedBox(height: 6),
-          Text(taka(amount), style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 30)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(taka(amount), maxLines: 1, style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 30)),
+          ),
         ]),
       );
 }
@@ -804,9 +886,15 @@ Future<void> showReminder(BuildContext context, AppUser me, AppUser cust,
       await showDialog<String>(
         context: context,
         builder: (c) => AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
           title: Text(Lang.t('remind_title'),
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-          content: Text(msg, style: const TextStyle(fontSize: 16)),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: SingleChildScrollView(
+              child: Text(msg, style: const TextStyle(fontSize: 16)),
+            ),
+          ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c), child: Text(Lang.t('cancel'), style: const TextStyle(fontSize: 16))),
             FilledButton(onPressed: () => Navigator.pop(c, 'sms'), child: Text(Lang.t('send_sms'), style: const TextStyle(fontSize: 16))),
@@ -863,9 +951,12 @@ Future<void> showReceiptDialog(BuildContext context, {
   await showDialog(
     context: context,
     builder: (c) => AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       title: Text(Lang.t('receipt_title'),
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-      content: SingleChildScrollView(
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: SingleChildScrollView(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(Lang.t('receipt_shop').replaceAll('{shop}', shopName),
               style: const TextStyle(fontSize: 16)),
@@ -885,6 +976,7 @@ Future<void> showReceiptDialog(BuildContext context, {
           Text(Lang.t('receipt_balance').replaceAll('{amount}', taka(balanceAfter)),
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
         ]),
+        ),
       ),
       actions: [
         TextButton(
@@ -977,9 +1069,12 @@ class BulkRemindScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: Text(Lang.t('remind_all'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
       ),
-      body: Column(children: [
+      body: ResponsiveBody(
+        child: Column(children: [
         Padding(
           padding: const EdgeInsets.all(16),
           child: Text(
@@ -1000,38 +1095,90 @@ class BulkRemindScreen extends StatelessWidget {
                   itemBuilder: (c, i) {
                     final item = due[i];
                     final cust = item.customer;
-                    return ListTile(
-                      leading: CircleAvatar(
-                          radius: 28,
-                          child: Text(cust.name.isEmpty ? '?' : cust.name.characters.first,
-                              style: const TextStyle(fontSize: 20))),
-                      title: Text(cust.name,
-                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-                      subtitle: Text(bn(cust.phone),
-                          style: const TextStyle(fontSize: 15)),
-                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Text(taka(item.balance),
+                    final avatar = CircleAvatar(
+                        radius: 28,
+                        child: Text(cust.name.isEmpty ? '?' : cust.name.characters.first,
+                            style: const TextStyle(fontSize: 20)));
+                    final amount = ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 120),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(taka(item.balance),
+                            maxLines: 1,
                             style: const TextStyle(
                                 color: Colors.red,
                                 fontSize: 18,
                                 fontWeight: FontWeight.bold)),
-                        const SizedBox(width: 4),
-                        IconButton(
-                          icon: const Icon(Icons.sms, size: 26),
-                          tooltip: Lang.t('send_sms'),
-                          onPressed: () => showReminder(context, me, cust, item.balance, forceChoice: 'sms'),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.chat, size: 26, color: Colors.green),
-                          tooltip: Lang.t('whatsapp'),
-                          onPressed: () => showReminder(context, me, cust, item.balance, forceChoice: 'wa'),
-                        ),
-                      ]),
+                      ),
                     );
+                    final smsBtn = IconButton(
+                      icon: const Icon(Icons.sms, size: 26),
+                      tooltip: Lang.t('send_sms'),
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.all(6),
+                      constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                      onPressed: () => showReminder(context, me, cust, item.balance, forceChoice: 'sms'),
+                    );
+                    final waBtn = IconButton(
+                      icon: const Icon(Icons.chat, size: 26, color: Colors.green),
+                      tooltip: Lang.t('whatsapp'),
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.all(6),
+                      constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                      onPressed: () => showReminder(context, me, cust, item.balance, forceChoice: 'wa'),
+                    );
+                    // ছোট ডিসপ্লেতে নাম/নম্বর যেন চেপে কেটে না যায় —
+                    // টাকা আর বোতাম ডানদিকে উপর-নিচে বসে।
+                    return LayoutBuilder(builder: (context, constraints) {
+                      if (constraints.maxWidth < 400) {
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          child: Row(children: [
+                            avatar,
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(cust.name,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                                    const SizedBox(height: 2),
+                                    Text(bn(cust.phone),
+                                        style: const TextStyle(fontSize: 15)),
+                                  ]),
+                            ),
+                            const SizedBox(width: 8),
+                            Column(mainAxisSize: MainAxisSize.min, children: [
+                              amount,
+                              Row(mainAxisSize: MainAxisSize.min, children: [smsBtn, waBtn]),
+                            ]),
+                          ]),
+                        );
+                      }
+                      return ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                        leading: avatar,
+                        title: Text(cust.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                        subtitle: Text(bn(cust.phone),
+                            style: const TextStyle(fontSize: 15)),
+                        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                          amount,
+                          const SizedBox(width: 4),
+                          smsBtn,
+                          waBtn,
+                        ]),
+                      );
+                    });
                   },
                 ),
         ),
-      ]),
+        ]),
+      ),
     );
   }
 }
@@ -1055,7 +1202,6 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
   Totals _shopTotals = const Totals(0, 0);
   // আজকের হিসাব — আজকের (ফোনের Asia/Dhaka তারিখ) লেনদেনের যোগফল।
   Totals _todayTotals = const Totals(0, 0);
-  int _todayCount = 0;
   // অন্তত একটা লেনদেন আছে এমন কাস্টমার — "পরিশোধ সম্পন্ন" চিহ্নের জন্য।
   Set<String> _hasTx = {};
   // সবচেয়ে পুরনো বাকির তারিখ — ৩০ দিনের বেশি হলে "পুরনো বকেয়া" চিহ্ন।
@@ -1096,7 +1242,6 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
     // লোকাল ফলব্যাকের জন্য আজকের হিসাব + লেনদেনের সেট এখানেই জমা করো।
     final localHasTx = <String>{};
     var localTodayB = 0.0, localTodayJ = 0.0;
-    var localTodayCount = 0;
     final now = DateTime.now();
     final todayKey = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
     for (final c in list) {
@@ -1105,7 +1250,6 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
       DateTime? oldest;
       for (final e in entries) {
         if (e.date == todayKey) {
-          localTodayCount++;
           if (e.isBaki) localTodayB += e.amount; else localTodayJ += e.amount;
         }
         if (!e.isBaki) continue;
@@ -1119,18 +1263,15 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
     // পুরো দোকানের মোট — সার্ভার থেকে একবারে; অফলাইনে লোকাল যোগফল।
     Totals shopTotals;
     Totals todayTotals;
-    int todayCount;
     Set<String> hasTx;
     try {
       final all = await widget.api.listLedger();
       shopTotals = Totals.fromEntries(all);
       var tb = 0.0, tj = 0.0;
-      todayCount = 0;
       hasTx = <String>{};
       for (final e in all) {
         hasTx.add(e.customerId);
         if (e.date == todayKey) {
-          todayCount++;
           if (e.isBaki) tb += e.amount; else tj += e.amount;
         }
       }
@@ -1143,10 +1284,9 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
       }
       shopTotals = Totals(b, j);
       todayTotals = Totals(localTodayB, localTodayJ);
-      todayCount = localTodayCount;
       hasTx = localHasTx;
     }
-    if (mounted) setState(() { _customers = list; _totals = totals; _oldestBaki = oldestBaki; _scores = scores; _shopTotals = shopTotals; _todayTotals = todayTotals; _todayCount = todayCount; _hasTx = hasTx; });
+    if (mounted) setState(() { _customers = list; _totals = totals; _oldestBaki = oldestBaki; _scores = scores; _shopTotals = shopTotals; _todayTotals = todayTotals; _hasTx = hasTx; });
   }
 
   /// বাকি আছে এমন কাস্টমার — বাকি বেশি প্রথমে।
@@ -1219,15 +1359,23 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
         title: Text(Lang.t('new_customer'),
             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: nameCtrl, decoration: InputDecoration(labelText: Lang.t('name'), border: const OutlineInputBorder())),
-          const SizedBox(height: 8),
-          TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: Lang.t('mobile_number'), border: const OutlineInputBorder())),
-          const SizedBox(height: 8),
-          TextField(controller: pinCtrl, keyboardType: TextInputType.number, maxLength: 4, decoration: InputDecoration(labelText: Lang.t('pin_label'), border: const OutlineInputBorder())),
-        ]),
+        // ছোট ডিসপ্লে/কীবোর্ড খোলা থাকলেও ডায়ালগ স্ক্রল হবে,
+        // কিছু কেটে যাবে না।
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(controller: nameCtrl, decoration: InputDecoration(labelText: Lang.t('name'), border: const OutlineInputBorder())),
+              const SizedBox(height: 12),
+              TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: Lang.t('mobile_number'), border: const OutlineInputBorder())),
+              const SizedBox(height: 12),
+              TextField(controller: pinCtrl, keyboardType: TextInputType.number, maxLength: 4, decoration: InputDecoration(labelText: Lang.t('pin_label'), border: const OutlineInputBorder())),
+            ]),
+          ),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Lang.t('cancel'), style: const TextStyle(fontSize: 16))),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Lang.t('create'), style: const TextStyle(fontSize: 16))),
@@ -1264,14 +1412,21 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
     } else {
       filtered.sort((a, b) => a.name.compareTo(b.name));
     }
+    // পুরো পর্দা একসাথে স্ক্রল হয় — ছোট ডিসপ্লে বা বড় ফন্টে
+    // উপরের কার্ডগুলো জায়গা বেশি নিলেও কিছু কেটে/উপরে উঠে
+    // যাবে না; বড় ডিসপ্লেতে মাঝখানে সর্বোচ্চ প্রস্থে থাকবে।
     // গ্রাহক ট্যাব: হিরো ছাড়া — শুধু সার্চ + চিপ + তালিকা + নতুন কাস্টমার।
     if (widget.tab == 1) {
       return Scaffold(
-        body: Column(children: [
-          _searchRow(),
-          _chipsRow(),
-          _customerList(filtered),
-        ]),
+        body: ResponsiveBody(
+          child: CustomScrollView(slivers: [
+            SliverToBoxAdapter(child: _searchRow()),
+            SliverToBoxAdapter(child: _chipsRow()),
+            _customerSliver(filtered),
+            // নতুন কাস্টমার বোতামের নিচে শেষ সারি যেন ঢাকা না পড়ে।
+            const SliverToBoxAdapter(child: SizedBox(height: 88)),
+          ]),
+        ),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: _createCustomer,
           icon: const Icon(Icons.person_add),
@@ -1282,26 +1437,32 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
     // হোম ট্যাব (ছবির ক্রমে): হিরো → দোকান কার্ড → ৩ বোতাম →
     // সার্চ → চিপ → গ্রাহক তালিকা।
     return Scaffold(
-      body: Column(children: [
-        _heroCard(),
-        _shopCardSection(),
-        _actionButtons(),
-        _searchRow(),
-        _chipsRow(),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(Lang.t('customers_list_title'),
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      body: ResponsiveBody(
+        child: CustomScrollView(slivers: [
+          SliverToBoxAdapter(child: _heroCard()),
+          SliverToBoxAdapter(child: _shopCardSection()),
+          SliverToBoxAdapter(child: _actionButtons()),
+          SliverToBoxAdapter(child: _searchRow()),
+          SliverToBoxAdapter(child: _chipsRow()),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(Lang.t('customers_list_title'),
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              ),
+            ),
           ),
-        ),
-        _customerList(filtered),
-      ]),
+          _customerSliver(filtered),
+          const SliverToBoxAdapter(child: SizedBox(height: 16)),
+        ]),
+      ),
     );
   }
 
-  /// হিরো কার্ড — মোট বাকি খুব বড় লাল অক্ষরে; নিচে ছোট করে
+  /// হিরো কার্ড — নেট বকেয়া (মোট বাকি − মোট জমা) খুব বড় লাল
+  /// অক্ষরে, যাতে জমা দিলেই উপরের সংখ্যা কমে; নিচে ছোট করে
   /// মোট জমা আর আজকের জমা।
   Widget _heroCard() => Padding(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
@@ -1323,30 +1484,51 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
             Text(Lang.t('total_baki'),
                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
             const SizedBox(height: 4),
-            Text(taka(_shopTotals.totalBaki),
-                style: const TextStyle(
-                    color: Colors.red, fontWeight: FontWeight.bold, fontSize: 44)),
+            // বড় অঙ্ক ছোট ডিসপ্লে/বড় ফন্টে যেন কেটে না যায় —
+            // দরকার হলে মাপমতো ছোট হয়ে বসবে।
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(taka(_shopTotals.balance),
+                  maxLines: 1,
+                  style: const TextStyle(
+                      color: Colors.red, fontWeight: FontWeight.bold, fontSize: 44)),
+            ),
             const SizedBox(height: 10),
-            Row(children: [
-              const Icon(Icons.account_balance_wallet, size: 20, color: Colors.grey),
-              const SizedBox(width: 8),
-              Text(Lang.t('total_joma'), style: const TextStyle(fontSize: 16)),
-              const SizedBox(width: 8),
-              Text(taka(_shopTotals.totalJoma),
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            ]),
+            _heroSubRow(Icons.account_balance_wallet, Lang.t('total_joma'),
+                taka(_shopTotals.totalJoma)),
             const SizedBox(height: 6),
-            Row(children: [
-              const Icon(Icons.check_circle_outline, size: 20, color: Colors.grey),
-              const SizedBox(width: 8),
-              Text(Lang.t('today_joma'), style: const TextStyle(fontSize: 16)),
-              const SizedBox(width: 8),
-              Text(taka(_todayTotals.totalJoma),
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            ]),
+            _heroSubRow(Icons.check_circle_outline, Lang.t('today_joma'),
+                taka(_todayTotals.totalJoma)),
           ]),
         ),
       );
+
+  /// হিরোর নিচের ছোট সারি (আইকন + লেবেল + টাকা) — টাকা বড় হলেও
+  /// লেবেলের উপরে উঠবে না, কেটেও যাবে না।
+  Widget _heroSubRow(IconData icon, String label, String amount) => Row(children: [
+        Icon(icon, size: 20, color: Colors.grey),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 16)),
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(amount,
+                  maxLines: 1,
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+          ),
+        ),
+      ]);
 
   /// দোকান কার্ড — দোকানের নাম + নীল টিক + দোকান কোড (সোনালি চিপ) +
   /// কপি বোতাম; বামে দোকানদারের নিজের ছোট ছবি (থাকলে)।
@@ -1373,6 +1555,7 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
                 Flexible(
                   child: Text(widget.me.shopName ?? widget.me.name,
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis),
                 ),
                 if (widget.me.isVerified) ...[
@@ -1430,45 +1613,49 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
   /// দিনের হিসাব (আগে AppBar-এ ছিল)।
   Widget _actionButtons() => Padding(
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-        child: Row(children: [
-          Expanded(
-            child: OutlinedButton.icon(
-              onPressed: _openDuePdf,
-              icon: const Icon(Icons.picture_as_pdf, size: 18),
-              label: Text(Lang.t('all_due_pdf'),
-                  style: const TextStyle(fontSize: 13),
-                  overflow: TextOverflow.ellipsis, maxLines: 1),
-              style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 6)),
+        // তিনটা বোতাম সমান উচ্চতার; ছোট ডিসপ্লে/বড় ফন্টে লেবেল
+        // কেটে যাবে না — দরকার হলে দুই লাইনে ভেঙে বসবে।
+        child: IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(
+              child: _actionButton(Icons.picture_as_pdf,
+                  Lang.t('all_due_pdf'), _openDuePdf),
             ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: OutlinedButton.icon(
-              onPressed: _openRemindAll,
-              icon: const Icon(Icons.message, size: 18),
-              label: Text(Lang.t('remind_all'),
-                  style: const TextStyle(fontSize: 13),
-                  overflow: TextOverflow.ellipsis, maxLines: 1),
-              style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 6)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _actionButton(
+                  Icons.message, Lang.t('remind_all'), _openRemindAll),
             ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: OutlinedButton.icon(
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                    builder: (_) => DayCloseScreen(api: widget.api, me: widget.me)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _actionButton(
+                Icons.account_balance_wallet,
+                Lang.t('day_close_title'),
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) =>
+                          DayCloseScreen(api: widget.api, me: widget.me)),
+                ),
               ),
-              icon: const Icon(Icons.account_balance_wallet, size: 18),
-              label: Text(Lang.t('day_close_title'),
-                  style: const TextStyle(fontSize: 13),
-                  overflow: TextOverflow.ellipsis, maxLines: 1),
-              style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 6)),
             ),
+          ]),
+        ),
+      );
+
+  Widget _actionButton(IconData icon, String label, VoidCallback onPressed) =>
+      OutlinedButton(
+        onPressed: onPressed,
+        style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8)),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(icon, size: 18),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(label,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                style: const TextStyle(fontSize: 13)),
           ),
         ]),
       );
@@ -1503,7 +1690,7 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
   Widget _chipsRow() => Padding(
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
         child: SizedBox(
-          height: 40,
+          height: chipRowHeight(context),
           child: ListView(
             scrollDirection: Axis.horizontal,
             children: [
@@ -1544,101 +1731,142 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
   /// কাস্টমারের তালিকা — ছবি/নামের প্রথম অক্ষরের গোল অবতার, নাম,
   /// নিচে ছোট করে ফোন নম্বর, ডানদিকে বাকির টাকা; আচরণ স্কোর চিপ,
   /// পুরনো বকেয়া চিহ্ন, পরিশোধ সম্পন্ন ব্যাজ — আগের মতোই।
-  Widget _customerList(List<AppUser> filtered) => Expanded(
-        child: filtered.isEmpty
-            ? Center(child: Text(Lang.t('no_customers'), style: const TextStyle(fontSize: 16)))
-            : ListView.builder(
-                itemCount: filtered.length,
-                itemBuilder: (c, i) {
-                  final cust = filtered[i];
-                  final t = _totals[cust.id] ?? const Totals(0, 0);
-                  // পুরনো বকেয়া: বাকি আছে আর সবচেয়ে পুরনো বাকি ৩০ দিনের বেশি আগের।
-                  final oldest = _oldestBaki[cust.id];
-                  final oldDays = oldest == null
-                      ? 0
-                      : DateTime.now().difference(oldest).inDays;
-                  final isOldDue = t.balance > 0 && oldDays > 30;
-                  return ListTile(
-                    leading: UserAvatar(api: widget.api, user: cust, radius: 28, fontSize: 20),
-                    title: Row(children: [
-                      Flexible(
-                        child: Text(cust.name,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-                      ),
-                      // আচরণ স্কোর — রঙসহ চিপ (ভালো সবুজ, মোটামুটি কমলা, দেরি লাল)।
-                      if (_scores[cust.id] != null) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                              color: _scores[cust.id]!.labelKey == 'score_good'
-                                  ? Colors.green.shade100
-                                  : _scores[cust.id]!.labelKey == 'score_ok'
-                                      ? Colors.orange.shade100
-                                      : Colors.red.shade100,
-                              borderRadius: BorderRadius.circular(8)),
-                          child: Text(
-                              '${bn('${_scores[cust.id]!.score}')} • ${Lang.t(_scores[cust.id]!.labelKey)}',
-                              style: TextStyle(
-                                  color: _scores[cust.id]!.labelKey == 'score_good'
-                                      ? Colors.green.shade800
-                                      : _scores[cust.id]!.labelKey == 'score_ok'
-                                          ? Colors.orange.shade800
-                                          : Colors.red.shade800,
-                                  fontSize: 13, fontWeight: FontWeight.bold)),
-                        ),
-                      ],
-                      if (isOldDue) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                              color: Colors.red.shade100,
-                              borderRadius: BorderRadius.circular(8)),
-                          child: Text(Lang.t('old_due_days').replaceAll('{days}', bn('$oldDays')),
-                              style: TextStyle(color: Colors.red.shade800, fontSize: 13, fontWeight: FontWeight.bold)),
-                        ),
-                      ],
-                      // বাকি ০ আর অন্তত একটা লেনদেন আছে — পরিশোধ সম্পন্ন।
-                      if (t.balance == 0 && _hasTx.contains(cust.id)) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                              color: Colors.green.shade100,
-                              borderRadius: BorderRadius.circular(8)),
-                          child: Text(Lang.t('paid_off'),
-                              style: TextStyle(color: Colors.green.shade800, fontSize: 13, fontWeight: FontWeight.bold)),
-                        ),
-                      ],
+  Widget _customerSliver(List<AppUser> filtered) => filtered.isEmpty
+      ? SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(
+              child: Text(Lang.t('no_customers'),
+                  style: const TextStyle(fontSize: 16))),
+        )
+      : SliverList.builder(
+          itemCount: filtered.length,
+          itemBuilder: (c, i) => _customerTile(filtered[i]),
+        );
+
+  Widget _customerTile(AppUser cust) {
+    final t = _totals[cust.id] ?? const Totals(0, 0);
+    // পুরনো বকেয়া: বাকি আছে আর সবচেয়ে পুরনো বাকি ৩০ দিনের বেশি আগের।
+    final oldest = _oldestBaki[cust.id];
+    final oldDays =
+        oldest == null ? 0 : DateTime.now().difference(oldest).inDays;
+    final isOldDue = t.balance > 0 && oldDays > 30;
+    final score = _scores[cust.id];
+    // নাম + চিপ একসাথে Wrap-এ — জায়গা না হলে চিপ নামের নিচের
+    // লাইনে বসবে, নাম চেপে কেটে যাবে না।
+    final nameAndChips = Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 6,
+      runSpacing: 4,
+      children: [
+        Text(cust.name,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+        // আচরণ স্কোর — রঙসহ চিপ (ভালো সবুজ, মোটামুটি কমলা, দেরি লাল)।
+        if (score != null)
+          _tileChip(
+            '${bn('${score.score}')} • ${Lang.t(score.labelKey)}',
+            score.labelKey == 'score_good'
+                ? Colors.green
+                : score.labelKey == 'score_ok'
+                    ? Colors.orange
+                    : Colors.red,
+          ),
+        if (isOldDue)
+          _tileChip(
+            Lang.t('old_due_days').replaceAll('{days}', bn('$oldDays')),
+            Colors.red,
+          ),
+        // বাকি ০ আর অন্তত একটা লেনদেন আছে — পরিশোধ সম্পন্ন।
+        if (t.balance == 0 && _hasTx.contains(cust.id))
+          _tileChip(Lang.t('paid_off'), Colors.green),
+      ],
+    );
+    final phone = InkWell(
+      onTap: () => _copyPhone(cust.phone),
+      child: Text(bn(cust.phone), style: const TextStyle(fontSize: 15)),
+    );
+    // বাকির টাকা বড় অঙ্ক হলেও মাপমতো ছোট হয়ে বসবে, নামের
+    // জায়গা পুরোটা খেয়ে ফেলবে না।
+    final dueAmount = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 128),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(Lang.t('due_amount').replaceAll('{amount}', taka(t.balance)),
+            maxLines: 1,
+            style: TextStyle(
+                color: t.balance > 0 ? Colors.red : Colors.green,
+                fontSize: 20,
+                fontWeight: FontWeight.bold)),
+      ),
+    );
+    final callBtn = IconButton(
+      icon: const Icon(Icons.call, size: 26),
+      tooltip: Lang.t('call_tooltip'),
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.all(6),
+      constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+      onPressed: () => _call(cust.phone),
+    );
+    void openDetail() => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) =>
+                CustomerDetailScreen(api: widget.api, me: widget.me, customer: cust),
+          ),
+        ).then((_) => _load());
+    // ছোট ডিসপ্লেতে টাকা আর কল বোতাম ডানদিকে উপর-নিচে বসে,
+    // যাতে নাম/নম্বর/চিপের জন্য যথেষ্ট জায়গা থাকে।
+    return LayoutBuilder(builder: (context, constraints) {
+      if (constraints.maxWidth < 400) {
+        return InkWell(
+          onTap: openDetail,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(children: [
+              UserAvatar(api: widget.api, user: cust, radius: 26, fontSize: 19),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      nameAndChips,
+                      const SizedBox(height: 2),
+                      phone,
                     ]),
-                    subtitle: InkWell(
-                      onTap: () => _copyPhone(cust.phone),
-                      child: Text(bn(cust.phone), style: const TextStyle(fontSize: 15)),
-                    ),
-                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Text(Lang.t('due_amount').replaceAll('{amount}', taka(t.balance)),
-                          style: TextStyle(
-                              color: t.balance > 0 ? Colors.red : Colors.green,
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold)),
-                      IconButton(
-                        icon: const Icon(Icons.call, size: 26),
-                        tooltip: Lang.t('call_tooltip'),
-                        onPressed: () => _call(cust.phone),
-                      ),
-                    ]),
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => CustomerDetailScreen(
-                            api: widget.api, me: widget.me, customer: cust),
-                      ),
-                    ).then((_) => _load()),
-                  );
-                },
               ),
+              const SizedBox(width: 8),
+              Column(mainAxisSize: MainAxisSize.min, children: [
+                dueAmount,
+                callBtn,
+              ]),
+            ]),
+          ),
+        );
+      }
+      return ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        leading: UserAvatar(api: widget.api, user: cust, radius: 28, fontSize: 20),
+        title: nameAndChips,
+        subtitle: phone,
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          dueAmount,
+          callBtn,
+        ]),
+        onTap: openDetail,
+      );
+    });
+  }
+
+  Widget _tileChip(String text, MaterialColor color) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+            color: color.shade100, borderRadius: BorderRadius.circular(8)),
+        child: Text(text,
+            style: TextStyle(
+                color: color.shade800,
+                fontSize: 13,
+                fontWeight: FontWeight.bold)),
       );
 }
 
@@ -1713,11 +1941,15 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(cust.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style:
                     const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             InkWell(
               onTap: () => _copyPhone(cust.phone),
               child: Text(bn(cust.phone),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 14)),
             ),
           ],
@@ -1751,7 +1983,9 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
         ],
       ),
       // যোগ করার বোতাম LedgerView-এর ভিতরেই আছে।
-      body: Column(children: [
+      // বড় ডিসপ্লেতে মাঝখানে সর্বোচ্চ প্রস্থে থাকবে।
+      body: ResponsiveBody(
+        child: Column(children: [
         // কাস্টমারের বড় ছবি + নাম + ফোন — বিস্তারির উপরে।
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
@@ -1761,6 +1995,8 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(cust.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 2),
                 InkWell(
@@ -1783,11 +2019,13 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
             child: Row(children: [
               Icon(Icons.check_circle, color: Colors.green.shade800),
               const SizedBox(width: 8),
-              Text(Lang.t('paid_off'),
-                  style: TextStyle(
-                      color: Colors.green.shade800,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold)),
+              Flexible(
+                child: Text(Lang.t('paid_off'),
+                    style: TextStyle(
+                        color: Colors.green.shade800,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold)),
+              ),
             ]),
           ),
         // আচরণ স্কোর — সংখ্যা + লেবেল + ছোট ব্যাখ্যা।
@@ -1803,19 +2041,24 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(children: [
-                    Text(Lang.t('score_title'),
-                        style: TextStyle(
-                            color: scoreColor,
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold)),
-                    const SizedBox(width: 8),
-                    Text('${bn('${sc.score}')} • ${Lang.t(sc.labelKey)}',
-                        style: TextStyle(
-                            color: scoreColor,
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold)),
-                  ]),
+                  // ছোট ডিসপ্লে/বড় ফন্টে স্কোরের সংখ্যা নিচের লাইনে
+                  // বসবে, শিরোনামের উপরে উঠবে না।
+                  Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 2,
+                      children: [
+                        Text(Lang.t('score_title'),
+                            style: TextStyle(
+                                color: scoreColor,
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold)),
+                        Text('${bn('${sc.score}')} • ${Lang.t(sc.labelKey)}',
+                            style: TextStyle(
+                                color: scoreColor,
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold)),
+                      ]),
                   const SizedBox(height: 6),
                   if (sc.avgPayDays >= 0)
                     Text(
@@ -1842,7 +2085,8 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
         Expanded(
             child: LedgerView(
                 api: widget.api, me: widget.me, customer: cust)),
-      ]),
+        ]),
+      ),
     );
   }
 }

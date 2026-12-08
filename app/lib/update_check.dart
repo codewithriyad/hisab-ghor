@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 import 'app_installer.dart';
 import 'lang.dart';
+import 'responsive.dart';
 
 /// ফোর্স অটো-আপডেট — নতুন করে বানানো (v1.3.1)।
 ///
@@ -386,8 +387,13 @@ class _ForceUpdateScreenState extends State<ForceUpdateScreen>
 
   @override
   Widget build(BuildContext context) {
+    // ছোট ডিসপ্লে/বড় ফন্টে স্ক্রল হবে, কিছু কেটে যাবে না;
+    // বড় ডিসপ্লেতে মাঝখানে সর্বোচ্চ প্রস্থে থাকবে।
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
+        child: ResponsiveBody(
+          maxWidth: 480,
+          child: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Icon(Icons.system_update, size: 72, color: Colors.teal),
@@ -476,6 +482,8 @@ class _ForceUpdateScreenState extends State<ForceUpdateScreen>
             ],
           ],
         ]),
+          ),
+        ),
       ),
     );
   }

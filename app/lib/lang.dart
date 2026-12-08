@@ -269,6 +269,19 @@ class Lang {
       'bn': 'কীভাবে জমা দিলো?',
       'en': 'How was it paid?',
     },
+    // কাস্টমারের নিজের প্যানেলে প্রথম পুরুষে ("আমি")।
+    'baki_took_me': {
+      'bn': 'বাকি নিলাম',
+      'en': 'I took on credit',
+    },
+    'joma_gave_me': {
+      'bn': 'জমা দিলাম',
+      'en': 'I paid',
+    },
+    'how_paid_me': {
+      'bn': 'কীভাবে জমা দিলাম?',
+      'en': 'How did I pay?',
+    },
     'pay_cash': {
       'bn': 'ক্যাশ',
       'en': 'Cash',

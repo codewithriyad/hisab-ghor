@@ -5,6 +5,7 @@ import 'lang.dart';
 import 'local_db.dart';
 import 'models.dart';
 import 'pdf_share.dart';
+import 'responsive.dart';
 import 'utils.dart';
 
 /// মাসিক/সাপ্তাহিক রিপোর্ট — ওই সময়ে কত বাকি দিল, কত জমা পেল, নিট কত,
@@ -119,6 +120,8 @@ class _ReportScreenState extends State<ReportScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(Lang.t('monthly_report'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
         actions: [
           if (entries.isNotEmpty)
@@ -157,8 +160,12 @@ class _ReportScreenState extends State<ReportScreen> {
             ),
         ],
       ),
-      body: Column(children: [
-        Padding(
+      // পুরো পর্দা একসাথে স্ক্রল হয় — ছোট ডিসপ্লে/বড় ফন্টে কিছু
+      // কেটে যাবে না; বড় ডিসপ্লেতে মাঝখানে সর্বোচ্চ প্রস্থে থাকবে।
+      body: ResponsiveBody(
+        child: CustomScrollView(slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
           child: SegmentedButton<bool>(
             segments: [
@@ -168,8 +175,10 @@ class _ReportScreenState extends State<ReportScreen> {
             selected: {_weekly},
             onSelectionChanged: (s) => setState(() => _weekly = s.first),
           ),
+          ),
         ),
-        Padding(
+        SliverToBoxAdapter(
+          child: Padding(
           padding: const EdgeInsets.all(16),
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             IconButton(
@@ -205,8 +214,10 @@ class _ReportScreenState extends State<ReportScreen> {
               },
             ),
           ]),
+          ),
         ),
-        Padding(
+        SliverToBoxAdapter(
+          child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(children: [
             Expanded(child: _card(Lang.t('total_baki'), totals.totalBaki, Colors.red)),
@@ -215,46 +226,71 @@ class _ReportScreenState extends State<ReportScreen> {
             const SizedBox(width: 10),
             Expanded(child: _card(Lang.t('net'), totals.balance, Colors.orange)),
           ]),
+          ),
         ),
-        Padding(
+        SliverToBoxAdapter(
+          child: Padding(
           padding: const EdgeInsets.all(16),
           child: Align(
             alignment: Alignment.centerLeft,
             child: Text(Lang.t('total_transactions').replaceAll('{count}', bn('${entries.length}')),
                 style: const TextStyle(fontSize: 16)),
           ),
+          ),
         ),
-        if (_loading) const LinearProgressIndicator(),
-        Expanded(
-          child: entries.isEmpty
-              ? Center(child: Text(_weekly ? Lang.t('no_transactions_week') : Lang.t('no_transactions_month'), style: const TextStyle(fontSize: 16)))
-              : widget.me.isCustomer
-                  ? _entryList(entries)
-                  : ListView.builder(
+        if (_loading)
+          const SliverToBoxAdapter(child: LinearProgressIndicator()),
+        if (entries.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(child: Text(_weekly ? Lang.t('no_transactions_week') : Lang.t('no_transactions_month'), style: const TextStyle(fontSize: 16))),
+          )
+        else if (widget.me.isCustomer)
+          _entrySliver(entries)
+        else
+          SliverList.builder(
                       itemCount: names.length,
                       itemBuilder: (c, i) {
                         final n = names[i];
                         final t = Totals.fromEntries(byCustomer[n]!);
                         return ListTile(
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                           leading: CircleAvatar(child: Text(n.isEmpty ? '?' : n.characters.first, style: const TextStyle(fontSize: 18))),
-                          title: Text(n, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                          title: Text(n,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
                           subtitle: Text(Lang.t('transactions_count').replaceAll('{count}', bn('${byCustomer[n]!.length}')),
                               style: const TextStyle(fontSize: 15)),
-                          trailing: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(Lang.t('baki_amount').replaceAll('{amount}', taka(t.totalBaki)),
-                                  style: const TextStyle(color: Colors.red, fontSize: 18, fontWeight: FontWeight.bold)),
-                              Text(Lang.t('joma_amount').replaceAll('{amount}', taka(t.totalJoma)),
-                                  style: const TextStyle(color: Colors.green, fontSize: 18, fontWeight: FontWeight.bold)),
-                            ],
+                          // বড় অঙ্ক মাপমতো ছোট হয়ে বসবে, নামের
+                          // জায়গা পুরোটা খেয়ে ফেলবে না।
+                          trailing: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 140),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(Lang.t('baki_amount').replaceAll('{amount}', taka(t.totalBaki)),
+                                      maxLines: 1,
+                                      style: const TextStyle(color: Colors.red, fontSize: 18, fontWeight: FontWeight.bold)),
+                                ),
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(Lang.t('joma_amount').replaceAll('{amount}', taka(t.totalJoma)),
+                                      maxLines: 1,
+                                      style: const TextStyle(color: Colors.green, fontSize: 18, fontWeight: FontWeight.bold)),
+                                ),
+                              ],
+                            ),
                           ),
                         );
                       },
                     ),
-        ),
-      ]),
+        const SliverToBoxAdapter(child: SizedBox(height: 16)),
+        ]),
+      ),
     );
   }
 
@@ -262,25 +298,35 @@ class _ReportScreenState extends State<ReportScreen> {
         padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
         decoration: BoxDecoration(
             color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(16)),
+        // বড় অঙ্ক/বড় ফন্টে লেখা যেন কার্ডের বাইরে কেটে না যায়।
         child: Column(children: [
-          Text(label, style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w600)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(label, maxLines: 1, style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w600)),
+          ),
           const SizedBox(height: 4),
-          Text(taka(amount),
-              style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 28)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(taka(amount), maxLines: 1,
+                style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 28)),
+          ),
         ]),
       );
 
-  Widget _entryList(List<LedgerEntry> entries) => ListView.builder(
+  Widget _entrySliver(List<LedgerEntry> entries) => SliverList.builder(
         itemCount: entries.length,
         itemBuilder: (c, i) {
           final e = entries[i];
           return ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             leading: CircleAvatar(
               backgroundColor: e.isBaki ? Colors.red.shade100 : Colors.green.shade100,
               child: Icon(e.isBaki ? Icons.shopping_bag : Icons.payments,
                   color: e.isBaki ? Colors.red : Colors.green),
             ),
             title: Text('${e.isBaki ? Lang.t('baki') : Lang.t('joma')}  ${taka(e.amount)}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
             subtitle: Text('${bnDate(parseIso(e.date))}'
                 '${e.paymentMethodBn.isEmpty ? '' : ' • ${e.paymentMethodBn}'}'

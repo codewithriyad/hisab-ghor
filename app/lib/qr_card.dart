@@ -10,6 +10,7 @@ import 'api.dart';
 import 'lang.dart';
 import 'local_db.dart';
 import 'models.dart';
+import 'responsive.dart';
 import 'screens.dart';
 import 'utils.dart';
 
@@ -61,9 +62,14 @@ class _QrCardScreenState extends State<QrCardScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(Lang.t('qr_card_title'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
       ),
-      body: SingleChildScrollView(
+      // বড় ডিসপ্লেতে কার্ড মাঝখানে সর্বোচ্চ প্রস্থে থাকবে।
+      body: ResponsiveBody(
+        maxWidth: 480,
+        child: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(children: [
           RepaintBoundary(
@@ -83,17 +89,28 @@ class _QrCardScreenState extends State<QrCardScreen> {
                         fontWeight: FontWeight.bold,
                         color: Color(0xFF12211D))),
                 Text(shopName,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                         fontSize: 16, color: Color(0xFF12211D))),
                 const SizedBox(height: 20),
-                QrImageView(
-                  data: widget.customer.id,
-                  version: QrVersions.auto,
-                  size: 240,
-                  backgroundColor: Colors.white,
-                ),
+                // খুব ছোট ডিসপ্লেতে QR কার্ডের ভেতরে মাপমতো
+                // ছোট হবে, বাইরে বেরিয়ে কেটে যাবে না।
+                LayoutBuilder(builder: (context, constraints) {
+                  final qrSize = constraints.maxWidth.clamp(160.0, 240.0);
+                  return QrImageView(
+                    data: widget.customer.id,
+                    version: QrVersions.auto,
+                    size: qrSize,
+                    backgroundColor: Colors.white,
+                  );
+                }),
                 const SizedBox(height: 20),
                 Text(widget.customer.name,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
@@ -114,9 +131,11 @@ class _QrCardScreenState extends State<QrCardScreen> {
             onPressed: _sharing ? null : _shareCard,
             icon: const Icon(Icons.share),
             label: Text(Lang.t('qr_share'),
+                textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 16)),
           ),
         ]),
+        ),
       ),
     );
   }
@@ -187,6 +206,8 @@ class _QrScanScreenState extends State<QrScanScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(Lang.t('qr_scan_title'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
       ),
       body: Stack(children: [

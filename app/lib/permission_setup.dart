@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'app_installer.dart';
 import 'lang.dart';
 import 'notify_service.dart';
+import 'responsive.dart';
 import 'sms_service.dart';
 
 /// শুরুর পারমিশন স্ক্রিন — প্রথমবার লগইনের পর, হোমের আগে
@@ -159,6 +160,7 @@ class _PermissionSetupScreenState extends State<PermissionSetupScreen>
                     style: const TextStyle(
                         fontSize: 17, fontWeight: FontWeight.bold)),
               ),
+              const SizedBox(width: 8),
               if (granted == true)
                 Chip(
                   label: Text(Lang.t('perm_granted'),
@@ -198,8 +200,12 @@ class _PermissionSetupScreenState extends State<PermissionSetupScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(Lang.t('perm_setup_title'))),
-      body: SingleChildScrollView(
+      appBar: AppBar(
+          title: Text(Lang.t('perm_setup_title'),
+              maxLines: 1, overflow: TextOverflow.ellipsis)),
+      // বড় ডিসপ্লেতে মাঝখানে সর্বোচ্চ প্রস্থে থাকবে।
+      body: ResponsiveBody(
+        child: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -262,6 +268,7 @@ class _PermissionSetupScreenState extends State<PermissionSetupScreen>
               ),
             ),
           ],
+        ),
         ),
       ),
     );

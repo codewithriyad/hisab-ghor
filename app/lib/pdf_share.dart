@@ -32,7 +32,21 @@ Future<Uint8List> captureWidgetPng(BuildContext context, Widget content,
       width: width,
       child: RepaintBoundary(
         key: key,
-        child: Material(color: Colors.white, child: content),
+        // ছাপার পাতা সবসময় হালকা থিমে আঁকা হবে — অ্যাপ ডার্ক
+        // মোডে থাকলেও লেখা গাঢ় থাকবে, ক্রিম পাতায় হারাবে না।
+        // ফন্টের মাপও নকশার মাপেই থাকবে — ফোনে বড় ফন্ট সেটিং
+        // থাকলেও ছাপার পাতার লেআউট ভাঙবে না।
+        child: MediaQuery.withClampedTextScaling(
+          minScaleFactor: 1,
+          maxScaleFactor: 1,
+          child: Theme(
+            data: ThemeData.light(useMaterial3: true),
+            child: DefaultTextStyle(
+              style: const TextStyle(color: Color(0xFF12211D)),
+              child: Material(color: Colors.white, child: content),
+            ),
+          ),
+        ),
       ),
     ),
   );
@@ -96,6 +110,45 @@ Future<void> shareWidgetAsPdf({
   ));
 }
 
+/// PDF প্রিভিউর পাতা — নকশার প্রস্থে (560) আঁকা পাতাটা পর্দার
+/// প্রস্থে মাপমতো ছোট করে দেখানো হয়, তাই ছোট ফোনেও টেবিলের
+/// কলাম চেপে যায় না, কিছু কেটেও যায় না; বড় ডিসপ্লেতে মাঝখানে
+/// নকশার প্রস্থেই থাকে। ফন্টের মাপ ছাপার নকশার মাপেই থাকে।
+Widget _pdfPreviewBody(Widget view) => SingleChildScrollView(
+      child: Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: SizedBox(
+            width: 560,
+            child: MediaQuery.withClampedTextScaling(
+              minScaleFactor: 1,
+              maxScaleFactor: 1,
+              child: view,
+            ),
+          ),
+        ),
+      ),
+    );
+
+/// প্রিভিউ পর্দার নিচের শেয়ার বোতাম — বড় ডিসপ্লেতে মাঝখানে
+/// সর্বোচ্চ প্রস্থে থাকে, ছোট ফোনে পুরো প্রস্থ নেয়।
+Widget _pdfShareBar(VoidCallback onPressed) => SafeArea(
+      child: Center(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 620),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: FilledButton.icon(
+              onPressed: onPressed,
+              icon: const Icon(Icons.share),
+              label: Text(Lang.t('share_pdf'), style: const TextStyle(fontSize: 17)),
+            ),
+          ),
+        ),
+      ),
+    );
+
 /// এক কাস্টমারের হিসাব — প্রিভিউ দেখে PDF শেয়ার করার পর্দা।
 class CustomerPdfPreviewScreen extends StatelessWidget {
   final AppUser customer;
@@ -111,33 +164,24 @@ class CustomerPdfPreviewScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final view = LedgerPdfView(customer: customer, entries: entries, shopName: shopName, shopPhone: shopPhone, shopAddress: shopAddress, shopVerified: shopVerified);
     return Scaffold(
-      appBar: AppBar(title: Text(Lang.t('pdf_ledger_appbar'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
-      body: SingleChildScrollView(child: view),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: FilledButton.icon(
-            onPressed: () async {
-              try {
-                await shareWidgetAsPdf(
-                  context: context,
-                  content: view,
-                  fileName: 'hisab-${customer.phone}.pdf',
-                  shareText: Lang.t('share_ledger_text').replaceAll('{name}', customer.name).replaceAll('{shop}', shopName),
-                  subject: Lang.t('share_ledger_subject').replaceAll('{name}', customer.name),
-                );
-              } catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(Lang.t('pdf_failed').replaceAll('{error}', '$e'))));
-                }
-              }
-            },
-            icon: const Icon(Icons.share),
-            label: Text(Lang.t('share_pdf'), style: const TextStyle(fontSize: 17)),
-          ),
-        ),
-      ),
+      appBar: AppBar(title: Text(Lang.t('pdf_ledger_appbar'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+      body: _pdfPreviewBody(view),
+      bottomNavigationBar: _pdfShareBar(() async {
+        try {
+          await shareWidgetAsPdf(
+            context: context,
+            content: view,
+            fileName: 'hisab-${customer.phone}.pdf',
+            shareText: Lang.t('share_ledger_text').replaceAll('{name}', customer.name).replaceAll('{shop}', shopName),
+            subject: Lang.t('share_ledger_subject').replaceAll('{name}', customer.name),
+          );
+        } catch (e) {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(Lang.t('pdf_failed').replaceAll('{error}', '$e'))));
+          }
+        }
+      }),
     );
   }
 }
@@ -160,34 +204,25 @@ class MonthlyPdfPreviewScreen extends StatelessWidget {
     final view = MonthlyPdfView(
         month: month, entries: entries, shopName: shopName, ownerName: ownerName, shopPhone: shopPhone, shopAddress: shopAddress, title: title, shopVerified: shopVerified);
     return Scaffold(
-      appBar: AppBar(title: Text(Lang.t('pdf_monthly_appbar'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
-      body: SingleChildScrollView(child: view),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: FilledButton.icon(
-            onPressed: () async {
-              try {
-                await shareWidgetAsPdf(
-                  context: context,
-                  content: view,
-                  fileName:
-                      'hisab-report-${month.year}-${month.month.toString().padLeft(2, '0')}.pdf',
-                  shareText: Lang.t('share_monthly_text').replaceAll('{shop}', shopName),
-                  subject: Lang.t('share_monthly_subject'),
-                );
-              } catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(Lang.t('pdf_failed').replaceAll('{error}', '$e'))));
-                }
-              }
-            },
-            icon: const Icon(Icons.share),
-            label: Text(Lang.t('share_pdf'), style: const TextStyle(fontSize: 17)),
-          ),
-        ),
-      ),
+      appBar: AppBar(title: Text(Lang.t('pdf_monthly_appbar'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+      body: _pdfPreviewBody(view),
+      bottomNavigationBar: _pdfShareBar(() async {
+        try {
+          await shareWidgetAsPdf(
+            context: context,
+            content: view,
+            fileName:
+                'hisab-report-${month.year}-${month.month.toString().padLeft(2, '0')}.pdf',
+            shareText: Lang.t('share_monthly_text').replaceAll('{shop}', shopName),
+            subject: Lang.t('share_monthly_subject'),
+          );
+        } catch (e) {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(Lang.t('pdf_failed').replaceAll('{error}', '$e'))));
+          }
+        }
+      }),
     );
   }
 }
@@ -206,33 +241,24 @@ class ShopDueListPdfPreviewScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final view = ShopDueListPdfView(due: due, shopName: shopName, shopPhone: shopPhone, shopAddress: shopAddress, shopVerified: shopVerified);
     return Scaffold(
-      appBar: AppBar(title: Text(Lang.t('all_due_pdf'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
-      body: SingleChildScrollView(child: view),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: FilledButton.icon(
-            onPressed: () async {
-              try {
-                await shareWidgetAsPdf(
-                  context: context,
-                  content: view,
-                  fileName: 'hisab-due-list.pdf',
-                  shareText: Lang.t('share_due_text').replaceAll('{shop}', shopName),
-                  subject: Lang.t('share_due_subject'),
-                );
-              } catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(Lang.t('pdf_failed').replaceAll('{error}', '$e'))));
-                }
-              }
-            },
-            icon: const Icon(Icons.share),
-            label: Text(Lang.t('share_pdf'), style: const TextStyle(fontSize: 17)),
-          ),
-        ),
-      ),
+      appBar: AppBar(title: Text(Lang.t('all_due_pdf'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+      body: _pdfPreviewBody(view),
+      bottomNavigationBar: _pdfShareBar(() async {
+        try {
+          await shareWidgetAsPdf(
+            context: context,
+            content: view,
+            fileName: 'hisab-due-list.pdf',
+            shareText: Lang.t('share_due_text').replaceAll('{shop}', shopName),
+            subject: Lang.t('share_due_subject'),
+          );
+        } catch (e) {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(Lang.t('pdf_failed').replaceAll('{error}', '$e'))));
+          }
+        }
+      }),
     );
   }
 }

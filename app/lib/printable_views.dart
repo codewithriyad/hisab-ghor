@@ -11,8 +11,16 @@ import 'utils.dart';
 
 const _pdfFont = 'Hind Siliguri';
 
-TextStyle _t(double size, {FontWeight? weight, Color? color}) =>
-    TextStyle(fontFamily: _pdfFont, fontSize: size, fontWeight: weight, color: color);
+/// ছাপার পাতার কালির রঙ — ডার্ক মোডেও লেখা গাঢ়ই থাকবে।
+/// (রঙ না দিলে ডার্ক থিমের ক্রিম লেখা ক্রিম পাতায় অদৃশ্য হয়ে
+/// যেত — PDF ফাঁকা যাওয়ার আসল কারণ ছিল এটাই।)
+const _pdfInk = Color(0xFF12211D);
+
+TextStyle _t(double size, {FontWeight? weight, Color? color}) => TextStyle(
+    fontFamily: _pdfFont,
+    fontSize: size,
+    fontWeight: weight,
+    color: color ?? _pdfInk);
 
 Widget _pdfHeader(String shopName, String title, List<String> lines, {bool verified = false}) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,

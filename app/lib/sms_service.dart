@@ -242,6 +242,8 @@ class SmsPayments {
                   child: const Icon(Icons.payments, color: Colors.green),
                 ),
                 title: Text(customer.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                         fontSize: 17, fontWeight: FontWeight.w600)),
                 subtitle: Text(
@@ -252,17 +254,25 @@ class SmsPayments {
                 isThreeLine: showRef,
                 trailing: FilledButton(
                   onPressed: () => confirmFor(customer, d),
+                  style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8)),
                   child: Text(Lang.t('sms_confirm_joma'),
+                      textAlign: TextAlign.center,
                       style: const TextStyle(fontSize: 15)),
                 ),
               );
             }
 
             return AlertDialog(
+              insetPadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
               title: Text(Lang.t('sms_detect_title'),
                   style: const TextStyle(
                       fontSize: 20, fontWeight: FontWeight.bold)),
-              content: SingleChildScrollView(
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: SingleChildScrollView(
                 child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -296,6 +306,7 @@ class SmsPayments {
                         Text(Lang.t('sms_all_done'),
                             style: const TextStyle(fontSize: 15)),
                     ]),
+                ),
               ),
               actions: [
                 TextButton(
@@ -473,13 +484,20 @@ class AutoRemind {
     final send = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(builder: (c, setS) => AlertDialog(
+            insetPadding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
             title: Text(Lang.t('auto_remind_today_title'),
                 style:
                     const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-            content: Text(
-                Lang.t('auto_remind_today_body')
-                    .replaceAll('{count}', bn('$count')),
-                style: const TextStyle(fontSize: 16)),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: SingleChildScrollView(
+                child: Text(
+                    Lang.t('auto_remind_today_body')
+                        .replaceAll('{count}', bn('$count')),
+                    style: const TextStyle(fontSize: 16)),
+              ),
+            ),
             actions: [
               TextButton(
                 onPressed: sending ? null : () => Navigator.pop(c, false),
