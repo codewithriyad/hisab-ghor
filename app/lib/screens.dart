@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 import 'lang.dart';
 import 'local_db.dart';
 import 'models.dart';
 import 'pdf_share.dart';
+import 'printable_views.dart';
 import 'utils.dart';
 
 void snack(BuildContext c, String m) =>
@@ -64,7 +67,7 @@ class _LoginScreenState extends State<LoginScreen> {
             Text(Lang.t('app_name'), textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold)),
             Text(Lang.t('app_tagline'),
-                textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey)),
+                textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey, fontSize: 15)),
             const SizedBox(height: 32),
             TextField(
               controller: _phone,
@@ -102,7 +105,7 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(height: 8),
             Text(Lang.t('server_label').replaceAll('{url}', widget.api.baseUrl),
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                style: const TextStyle(fontSize: 13, color: Colors.grey)),
           ]),
         ),
       ),
@@ -233,7 +236,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 const Center(child: CircularProgressIndicator())
               else if (_shops.isEmpty)
                 Text(Lang.t('no_shops_yet'),
-                    style: const TextStyle(color: Colors.grey))
+                    style: const TextStyle(color: Colors.grey, fontSize: 15))
               else
                 DropdownButtonFormField<String>(
                   value: _shopId,
@@ -276,7 +279,8 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
   await showDialog(
     context: context,
     builder: (c) => StatefulBuilder(builder: (c, setS) => AlertDialog(
-          title: Text(existing == null ? Lang.t('new_entry').replaceAll('{name}', customer.name) : Lang.t('edit_entry')),
+          title: Text(existing == null ? Lang.t('new_entry').replaceAll('{name}', customer.name) : Lang.t('edit_entry'),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               SegmentedButton<String>(
@@ -291,7 +295,7 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
               if (type == 'joma') ...[
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(Lang.t('how_paid'), style: const TextStyle(fontWeight: FontWeight.w600)),
+                  child: Text(Lang.t('how_paid'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                 ),
                 const SizedBox(height: 6),
                 SegmentedButton<String>(
@@ -331,7 +335,7 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
             ]),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(c), child: Text(Lang.t('cancel'))),
+            TextButton(onPressed: () => Navigator.pop(c), child: Text(Lang.t('cancel'), style: const TextStyle(fontSize: 16))),
             FilledButton(
               onPressed: () async {
                 final amount = double.tryParse(amountCtrl.text.trim());
@@ -369,10 +373,32 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
                       {...body, 'local_id': localId, 'id': localId});
                   snack(c, Lang.t('saved_offline'));
                 }
+                // জমা সংরক্ষণ হলে সাথে সাথে রসিদ দেখাও (বাকির ক্ষেত্রে নয়)।
+                if (type == 'joma') {
+                  final entries = await LocalDb.ledgerFor(me, customerId: customer.id);
+                  final bal = Totals.fromEntries(entries).balance;
+                  final shop = await api.shopHeader(me);
+                  if (c.mounted) {
+                    await showReceiptDialog(c,
+                      shop: AppUser(
+                        id: me.shopkeeperId ?? me.id,
+                        name: shop.name,
+                        phone: shop.phone,
+                        role: me.role,
+                        shopName: shop.name,
+                        shopAddress: shop.address,
+                      ),
+                      customer: customer,
+                      amount: amount,
+                      method: method,
+                      date: date,
+                      balanceAfter: bal);
+                  }
+                }
                 saved = true;
                 if (c.mounted) Navigator.pop(c);
               },
-              child: Text(Lang.t('save')),
+              child: Text(Lang.t('save'), style: const TextStyle(fontSize: 16)),
             ),
           ],
         )),
@@ -418,11 +444,13 @@ class _LedgerViewState extends State<LedgerView> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Text(Lang.t('delete_entry_title')),
-        content: Text('${e.isBaki ? Lang.t('baki') : Lang.t('joma')} ${taka(e.amount)} — ${bnDate(parseIso(e.date))}'),
+        title: Text(Lang.t('delete_entry_title'),
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        content: Text('${e.isBaki ? Lang.t('baki') : Lang.t('joma')} ${taka(e.amount)} — ${bnDate(parseIso(e.date))}',
+            style: const TextStyle(fontSize: 16)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Lang.t('no'))),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Lang.t('yes_delete'))),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Lang.t('no'), style: const TextStyle(fontSize: 16))),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Lang.t('yes_delete'), style: const TextStyle(fontSize: 16))),
         ],
       ),
     );
@@ -462,7 +490,7 @@ class _LedgerViewState extends State<LedgerView> {
           if (await showEntryDialog(context, widget.api, widget.me, widget.customer)) _load();
         },
         icon: const Icon(Icons.add),
-        label: Text(Lang.t('add_entry')),
+        label: Text(Lang.t('add_entry'), style: const TextStyle(fontSize: 16)),
       ),
       body: Column(children: [
       Padding(
@@ -485,7 +513,7 @@ class _LedgerViewState extends State<LedgerView> {
               Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: ChoiceChip(
-                  label: Text(Lang.t('all_months')),
+                  label: Text(Lang.t('all_months'), style: const TextStyle(fontSize: 15)),
                   selected: _monthFilter == 'all',
                   onSelected: (_) => setState(() => _monthFilter = 'all'),
                 ),
@@ -494,7 +522,7 @@ class _LedgerViewState extends State<LedgerView> {
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
                   child: ChoiceChip(
-                    label: Text(bnMonthYear(DateTime.parse('$m-01'))),
+                    label: Text(bnMonthYear(DateTime.parse('$m-01')), style: const TextStyle(fontSize: 15)),
                     selected: _monthFilter == m,
                     onSelected: (_) => setState(() => _monthFilter = m),
                   ),
@@ -509,27 +537,31 @@ class _LedgerViewState extends State<LedgerView> {
           child: Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
-              onPressed: () {
+              onPressed: () async {
+                final shop = await widget.api.shopHeader(widget.me);
+                if (!context.mounted) return;
                 Navigator.push(
                   context,
                   MaterialPageRoute(
                     builder: (_) => CustomerPdfPreviewScreen(
                       customer: widget.customer,
                       entries: _entries,
-                      shopName: widget.me.shopName ?? widget.me.name,
+                      shopName: shop.name,
+                      shopPhone: shop.phone,
+                      shopAddress: shop.address,
                     ),
                   ),
                 );
               },
-              icon: const Icon(Icons.picture_as_pdf, size: 20),
-              label: Text(Lang.t('send_pdf')),
+              icon: const Icon(Icons.picture_as_pdf, size: 22),
+              label: Text(Lang.t('send_pdf'), style: const TextStyle(fontSize: 16)),
             ),
           ),
         ),
       if (_loading) const LinearProgressIndicator(),
       Expanded(
         child: visible.isEmpty
-            ? Center(child: Text(Lang.t('no_entries')))
+            ? Center(child: Text(Lang.t('no_entries'), style: const TextStyle(fontSize: 16)))
             : ListView.builder(
                 itemCount: visible.length,
                 itemBuilder: (c, i) {
@@ -541,10 +573,12 @@ class _LedgerViewState extends State<LedgerView> {
                       child: Icon(e.isBaki ? Icons.shopping_bag : Icons.payments,
                           size: 28, color: e.isBaki ? Colors.red : Colors.green),
                     ),
-                    title: Text('${e.isBaki ? Lang.t('baki') : Lang.t('joma')}  ${taka(e.amount)}${e.pendingSync ? '  • ${Lang.t('sync_pending')}' : ''}'),
+                    title: Text('${e.isBaki ? Lang.t('baki') : Lang.t('joma')}  ${taka(e.amount)}${e.pendingSync ? '  • ${Lang.t('sync_pending')}' : ''}',
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
                     subtitle: Text('${bnDate(parseIso(e.date))}'
                         '${e.paymentMethodBn.isEmpty ? '' : ' • ${e.paymentMethodBn}'}'
-                        '${e.note.isEmpty ? '' : ' — ${e.note}'}'),
+                        '${e.note.isEmpty ? '' : ' — ${e.note}'}',
+                        style: const TextStyle(fontSize: 15)),
                     trailing: _canEditEntry(e)
                         ? Row(mainAxisSize: MainAxisSize.min, children: [
                             IconButton(icon: const Icon(Icons.edit, size: 26), onPressed: () async {
@@ -585,6 +619,205 @@ class CustomerHome extends StatelessWidget {
   }
 }
 
+// ---------------- বাকির রিমাইন্ডার (সবার জন্য) ----------------
+
+/// বাকির রিমাইন্ডার — SMS বা WhatsApp-এ তৈরি মেসেজ খুলে দেয়।
+/// [forceChoice] দিলে (sms/wa) ডায়ালগ না দেখিয়ে সরাসরি সেই অ্যাপ খোলে।
+/// WhatsApp নম্বর: 880 দিয়ে শুরু (দেশের কোড) — 0 বাদ দিয়ে।
+Future<void> showReminder(BuildContext context, AppUser me, AppUser cust,
+    double balance, {String? forceChoice}) async {
+  final shop = me.shopName ?? me.name;
+  final msg = Lang.t('remind_msg')
+      .replaceAll('{name}', cust.name)
+      .replaceAll('{shop}', shop)
+      .replaceAll('{amount}', taka(balance));
+  final choice = forceChoice ??
+      await showDialog<String>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(Lang.t('remind_title'),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          content: Text(msg, style: const TextStyle(fontSize: 16)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c), child: Text(Lang.t('cancel'), style: const TextStyle(fontSize: 16))),
+            FilledButton(onPressed: () => Navigator.pop(c, 'sms'), child: Text(Lang.t('send_sms'), style: const TextStyle(fontSize: 16))),
+            FilledButton(onPressed: () => Navigator.pop(c, 'wa'), child: Text(Lang.t('whatsapp'), style: const TextStyle(fontSize: 16))),
+          ],
+        ),
+      );
+  if (choice == null) return;
+  final phone = cust.phone.replaceAll(RegExp(r'[^0-9]'), '');
+  final encoded = Uri.encodeComponent(msg);
+  final uri = choice == 'sms'
+      ? Uri.parse('sms:$phone?body=$encoded')
+      : Uri.parse(
+          'https://wa.me/880${phone.startsWith('0') ? phone.substring(1) : phone}?text=$encoded');
+  if (!await launchUrl(uri)) {
+    if (context.mounted) snack(context, Lang.t('msg_app_failed'));
+  }
+}
+
+/// জমার রসিদের ডায়ালগ — জমা সংরক্ষণের পরপরই দেখায়।
+/// শেয়ার (লেখা) বা PDF পাঠানো যায়, বন্ধও করা যায়।
+Future<void> showReceiptDialog(BuildContext context, {
+  required AppUser shop,
+  required AppUser customer,
+  required double amount,
+  required String method,
+  required DateTime date,
+  required double balanceAfter,
+}) async {
+  final shopName = shop.shopName ?? shop.name;
+  final methodLabel = switch (method) {
+    'bkash' => Lang.t('pay_bkash'),
+    'nagad' => Lang.t('pay_nagad'),
+    _ => Lang.t('pay_cash'),
+  };
+  final shareText = Lang.t('receipt_share_text')
+      .replaceAll('{shop}', shopName)
+      .replaceAll('{name}', customer.name)
+      .replaceAll('{amount}', taka(amount))
+      .replaceAll('{method}', methodLabel)
+      .replaceAll('{date}', bnDate(date))
+      .replaceAll('{balance}', taka(balanceAfter));
+  final view = ReceiptPdfView(
+    shopName: shopName,
+    shopPhone: shop.phone,
+    shopAddress: shop.shopAddress ?? '',
+    customer: customer,
+    amount: amount,
+    method: method,
+    date: date,
+    balanceAfter: balanceAfter,
+  );
+  await showDialog(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(Lang.t('receipt_title'),
+          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+      content: SingleChildScrollView(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(Lang.t('receipt_shop').replaceAll('{shop}', shopName),
+              style: const TextStyle(fontSize: 16)),
+          const SizedBox(height: 6),
+          Text(Lang.t('receipt_customer').replaceAll('{name}', customer.name),
+              style: const TextStyle(fontSize: 16)),
+          const SizedBox(height: 6),
+          Text(Lang.t('receipt_amount').replaceAll('{amount}', taka(amount)),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          Text(Lang.t('receipt_method').replaceAll('{method}', methodLabel),
+              style: const TextStyle(fontSize: 16)),
+          const SizedBox(height: 6),
+          Text(Lang.t('receipt_date').replaceAll('{date}', bnDate(date)),
+              style: const TextStyle(fontSize: 16)),
+          const SizedBox(height: 10),
+          Text(Lang.t('receipt_balance').replaceAll('{amount}', taka(balanceAfter)),
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+        ]),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(c),
+          child: Text(Lang.t('close'), style: const TextStyle(fontSize: 16)),
+        ),
+        FilledButton(
+          onPressed: () => SharePlus.instance.share(ShareParams(text: shareText)),
+          child: Text(Lang.t('share_receipt'), style: const TextStyle(fontSize: 16)),
+        ),
+        FilledButton(
+          onPressed: () async {
+            try {
+              await shareWidgetAsPdf(
+                context: c,
+                content: view,
+                fileName: 'receipt-${customer.phone}-${date.year}${date.month.toString().padLeft(2, '0')}${date.day.toString().padLeft(2, '0')}.pdf',
+                shareText: shareText,
+                subject: Lang.t('receipt_pdf_subject').replaceAll('{name}', customer.name),
+              );
+            } catch (e) {
+              if (c.mounted) snack(c, Lang.t('pdf_failed').replaceAll('{error}', '$e'));
+            }
+          },
+          child: Text(Lang.t('send_receipt_pdf'), style: const TextStyle(fontSize: 16)),
+        ),
+      ],
+    ),
+  );
+}
+
+/// একসাথে সবাইকে রিমাইন্ডার — যাদের বাকি আছে তাদের তালিকা,
+/// প্রত্যেক সারিতে SMS ও WhatsApp বোতাম।
+class BulkRemindScreen extends StatelessWidget {
+  final AppUser me;
+  final List<({AppUser customer, double balance})> due;
+  const BulkRemindScreen({super.key, required this.me, required this.due});
+
+  @override
+  Widget build(BuildContext context) {
+    final total = due.fold(0.0, (s, e) => s + e.balance);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(Lang.t('remind_all'),
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+      ),
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            Lang.t('remind_all_header')
+                .replaceAll('{count}', bn('${due.length}'))
+                .replaceAll('{amount}', taka(total)),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+        ),
+        Expanded(
+          child: due.isEmpty
+              ? Center(
+                  child: Text(Lang.t('no_due'),
+                      style: const TextStyle(fontSize: 16)),
+                )
+              : ListView.builder(
+                  itemCount: due.length,
+                  itemBuilder: (c, i) {
+                    final item = due[i];
+                    final cust = item.customer;
+                    return ListTile(
+                      leading: CircleAvatar(
+                          radius: 28,
+                          child: Text(cust.name.isEmpty ? '?' : cust.name.characters.first,
+                              style: const TextStyle(fontSize: 20))),
+                      title: Text(cust.name,
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                      subtitle: Text(bn(cust.phone),
+                          style: const TextStyle(fontSize: 15)),
+                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text(taka(item.balance),
+                            style: const TextStyle(
+                                color: Colors.red,
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold)),
+                        const SizedBox(width: 4),
+                        IconButton(
+                          icon: const Icon(Icons.sms, size: 26),
+                          tooltip: Lang.t('send_sms'),
+                          onPressed: () => showReminder(context, me, cust, item.balance, forceChoice: 'sms'),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.chat, size: 26, color: Colors.green),
+                          tooltip: Lang.t('whatsapp'),
+                          onPressed: () => showReminder(context, me, cust, item.balance, forceChoice: 'wa'),
+                        ),
+                      ]),
+                    );
+                  },
+                ),
+        ),
+      ]),
+    );
+  }
+}
+
 // ---------------- দোকানদার হোম ----------------
 
 class ShopkeeperHome extends StatefulWidget {
@@ -598,11 +831,20 @@ class ShopkeeperHome extends StatefulWidget {
 class _ShopkeeperHomeState extends State<ShopkeeperHome> {
   List<AppUser> _customers = [];
   Map<String, Totals> _totals = {};
+  // পুরো দোকানের মোট বাকি/জমা (সার্ভার থেকে, অফলাইনে লোকাল যোগফল)।
+  Totals _shopTotals = const Totals(0, 0);
+  // আজকের হিসাব — আজকের (ফোনের Asia/Dhaka তারিখ) লেনদেনের যোগফল।
+  Totals _todayTotals = const Totals(0, 0);
+  int _todayCount = 0;
+  // অন্তত একটা লেনদেন আছে এমন কাস্টমার — "পরিশোধ সম্পন্ন" চিহ্নের জন্য।
+  Set<String> _hasTx = {};
   // সবচেয়ে পুরনো বাকির তারিখ — ৩০ দিনের বেশি হলে "পুরনো বকেয়া" চিহ্ন।
   Map<String, DateTime?> _oldestBaki = {};
   String _q = '';
   // সাজানো: true = বাকি বেশি যাদের তারা উপরে, false = নাম অনুযায়ী।
   bool _sortByDue = true;
+  // বকেয়া ফিল্টার: all = সবাই, due = বাকি আছে, paid = বাকি নেই।
+  String _dueFilter = 'all';
 
   @override
   void initState() {
@@ -620,18 +862,114 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
     }
     final totals = <String, Totals>{};
     final oldestBaki = <String, DateTime?>{};
+    // লোকাল ফলব্যাকের জন্য আজকের হিসাব + লেনদেনের সেট এখানেই জমা করো।
+    final localHasTx = <String>{};
+    var localTodayB = 0.0, localTodayJ = 0.0;
+    var localTodayCount = 0;
+    final now = DateTime.now();
+    final todayKey = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
     for (final c in list) {
       final entries = await LocalDb.ledgerFor(widget.me, customerId: c.id);
       totals[c.id] = Totals.fromEntries(entries);
       DateTime? oldest;
       for (final e in entries) {
+        if (e.date == todayKey) {
+          localTodayCount++;
+          if (e.isBaki) localTodayB += e.amount; else localTodayJ += e.amount;
+        }
         if (!e.isBaki) continue;
         final d = parseIso(e.date);
         if (oldest == null || d.isBefore(oldest)) oldest = d;
       }
+      if (entries.isNotEmpty) localHasTx.add(c.id);
       oldestBaki[c.id] = oldest;
     }
-    if (mounted) setState(() { _customers = list; _totals = totals; _oldestBaki = oldestBaki; });
+    // পুরো দোকানের মোট — সার্ভার থেকে একবারে; অফলাইনে লোকাল যোগফল।
+    Totals shopTotals;
+    Totals todayTotals;
+    int todayCount;
+    Set<String> hasTx;
+    try {
+      final all = await widget.api.listLedger();
+      shopTotals = Totals.fromEntries(all);
+      var tb = 0.0, tj = 0.0;
+      todayCount = 0;
+      hasTx = <String>{};
+      for (final e in all) {
+        hasTx.add(e.customerId);
+        if (e.date == todayKey) {
+          todayCount++;
+          if (e.isBaki) tb += e.amount; else tj += e.amount;
+        }
+      }
+      todayTotals = Totals(tb, tj);
+    } catch (_) {
+      var b = 0.0, j = 0.0;
+      for (final t in totals.values) {
+        b += t.totalBaki;
+        j += t.totalJoma;
+      }
+      shopTotals = Totals(b, j);
+      todayTotals = Totals(localTodayB, localTodayJ);
+      todayCount = localTodayCount;
+      hasTx = localHasTx;
+    }
+    if (mounted) setState(() { _customers = list; _totals = totals; _oldestBaki = oldestBaki; _shopTotals = shopTotals; _todayTotals = todayTotals; _todayCount = todayCount; _hasTx = hasTx; });
+  }
+
+  /// বাকি আছে এমন কাস্টমার — বাকি বেশি প্রথমে।
+  List<({AppUser customer, double balance})> _dueList() {
+    final due = <({AppUser customer, double balance})>[];
+    for (final c in _customers) {
+      final b = (_totals[c.id] ?? const Totals(0, 0)).balance;
+      if (b > 0) due.add((customer: c, balance: b));
+    }
+    due.sort((a, b) => b.balance.compareTo(a.balance));
+    return due;
+  }
+
+  Future<void> _openDuePdf() async {
+    final due = _dueList();
+    if (due.isEmpty) {
+      snack(context, Lang.t('no_due'));
+      return;
+    }
+    final shop = await widget.api.shopHeader(widget.me);
+    if (!mounted) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ShopDueListPdfPreviewScreen(
+          due: due, shopName: shop.name, shopPhone: shop.phone, shopAddress: shop.address),
+      ),
+    );
+  }
+
+  void _openRemindAll() {
+    final due = _dueList();
+    if (due.isEmpty) {
+      snack(context, Lang.t('no_due'));
+      return;
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => BulkRemindScreen(me: widget.me, due: due),
+      ),
+    );
+  }
+
+  /// ফোন নম্বরে চাপ দিলে ক্লিপবোর্ডে কপি হয়।
+  Future<void> _copyPhone(String phone) async {
+    await Clipboard.setData(ClipboardData(text: phone));
+    if (mounted) snack(context, Lang.t('phone_copied'));
+  }
+
+  Future<void> _call(String phone) async {
+    final digits = phone.replaceAll(RegExp(r'[^0-9]'), '');
+    if (!await launchUrl(Uri.parse('tel:$digits'))) {
+      if (mounted) snack(context, Lang.t('msg_app_failed'));
+    }
   }
 
   Future<void> _createCustomer() async {
@@ -641,7 +979,8 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Text(Lang.t('new_customer')),
+        title: Text(Lang.t('new_customer'),
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(controller: nameCtrl, decoration: InputDecoration(labelText: Lang.t('name'), border: const OutlineInputBorder())),
           const SizedBox(height: 8),
@@ -650,8 +989,8 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
           TextField(controller: pinCtrl, keyboardType: TextInputType.number, maxLength: 4, decoration: InputDecoration(labelText: Lang.t('pin_label'), border: const OutlineInputBorder())),
         ]),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Lang.t('cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Lang.t('create'))),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Lang.t('cancel'), style: const TextStyle(fontSize: 16))),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Lang.t('create'), style: const TextStyle(fontSize: 16))),
         ],
       ),
     );
@@ -669,40 +1008,18 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
   }
 
   /// বাকির রিমাইন্ডার — SMS বা WhatsApp-এ তৈরি মেসেজ খুলে দেয়।
-  Future<void> _remind(BuildContext context, AppUser cust, double balance) async {
-    final shop = widget.me.shopName ?? widget.me.name;
-    final msg = Lang.t('remind_msg')
-        .replaceAll('{name}', cust.name)
-        .replaceAll('{shop}', shop)
-        .replaceAll('{amount}', taka(balance));
-    final choice = await showDialog<String>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(Lang.t('remind_title')),
-        content: Text(msg),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c), child: Text(Lang.t('cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(c, 'sms'), child: Text(Lang.t('send_sms'))),
-          FilledButton(onPressed: () => Navigator.pop(c, 'wa'), child: Text(Lang.t('whatsapp'))),
-        ],
-      ),
-    );
-    if (choice == null) return;
-    final phone = cust.phone.replaceAll(RegExp(r'[^0-9]'), '');
-    final encoded = Uri.encodeComponent(msg);
-    final uri = choice == 'sms'
-        ? Uri.parse('sms:$phone?body=$encoded')
-        : Uri.parse(
-            'https://wa.me/88${phone.startsWith('0') ? phone.substring(1) : phone}?text=$encoded');
-    if (!await launchUrl(uri)) {
-      if (context.mounted) snack(context, Lang.t('msg_app_failed'));
-    }
-  }
+  Future<void> _remind(BuildContext context, AppUser cust, double balance) =>
+      showReminder(context, widget.me, cust, balance);
 
   @override
   Widget build(BuildContext context) {
-    final filtered = _customers.where((c) =>
-        _q.isEmpty || c.name.contains(_q) || c.phone.contains(_q)).toList();
+    final filtered = _customers.where((c) {
+      if (_q.isNotEmpty && !c.name.contains(_q) && !c.phone.contains(_q)) return false;
+      final b = (_totals[c.id] ?? const Totals(0, 0)).balance;
+      if (_dueFilter == 'due' && b <= 0) return false;
+      if (_dueFilter == 'paid' && b > 0) return false;
+      return true;
+    }).toList();
     // সাজানো: বাকি বেশি প্রথমে, নাহলে নাম অনুযায়ী।
     if (_sortByDue) {
       filtered.sort((a, b) =>
@@ -720,25 +1037,103 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
             onChanged: (v) => setState(() => _q = v),
           ),
         ),
+        // পুরো দোকানের মোট হিসাবের কার্ড (কাস্টমার হোমের সামারি কার্ডের মতো)।
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          child: Row(children: [
+            Expanded(child: _shopCard(Lang.t('total_baki'), taka(_shopTotals.totalBaki), Colors.red)),
+            const SizedBox(width: 10),
+            Expanded(child: _shopCard(Lang.t('total_joma'), taka(_shopTotals.totalJoma), Colors.green)),
+            const SizedBox(width: 10),
+            Expanded(child: _shopCard(Lang.t('total_customers'), bn('${_customers.length}'), Colors.orange)),
+          ]),
+        ),
+        // আজকের হিসাব — আজকের বাকি/জমা/লেনদেনের সংখ্যা।
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
+            decoration: BoxDecoration(
+                color: Colors.teal.withOpacity(0.08),
+                borderRadius: BorderRadius.circular(16)),
+            child: Column(children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(Lang.t('today_summary'),
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              ),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(child: _todayItem(Lang.t('today_baki'), taka(_todayTotals.totalBaki), Colors.red)),
+                Expanded(child: _todayItem(Lang.t('today_joma'), taka(_todayTotals.totalJoma), Colors.green)),
+                Expanded(child: _todayItem(Lang.t('today_transactions'), bn('$_todayCount'), Colors.teal)),
+              ]),
+            ]),
+          ),
+        ),
+        // সব বাকির PDF + সবাইকে রিমাইন্ডার।
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+          child: Row(children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _openDuePdf,
+                icon: const Icon(Icons.picture_as_pdf, size: 22),
+                label: Text(Lang.t('all_due_pdf'), style: const TextStyle(fontSize: 16)),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _openRemindAll,
+                icon: const Icon(Icons.message, size: 22),
+                label: Text(Lang.t('remind_all'), style: const TextStyle(fontSize: 16)),
+              ),
+            ),
+          ]),
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
           child: Row(children: [
             ChoiceChip(
-              label: Text(Lang.t('sort_due')),
+              label: Text(Lang.t('sort_due'), style: const TextStyle(fontSize: 15)),
               selected: _sortByDue,
               onSelected: (_) => setState(() => _sortByDue = true),
             ),
             const SizedBox(width: 8),
             ChoiceChip(
-              label: Text(Lang.t('sort_name')),
+              label: Text(Lang.t('sort_name'), style: const TextStyle(fontSize: 15)),
               selected: !_sortByDue,
               onSelected: (_) => setState(() => _sortByDue = false),
             ),
           ]),
         ),
+        // বকেয়া ফিল্টার: সবাই / বাকি আছে / বাকি নেই।
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: Row(children: [
+            ChoiceChip(
+              label: Text(Lang.t('filter_all'), style: const TextStyle(fontSize: 15)),
+              selected: _dueFilter == 'all',
+              onSelected: (_) => setState(() => _dueFilter = 'all'),
+            ),
+            const SizedBox(width: 8),
+            ChoiceChip(
+              label: Text(Lang.t('filter_due'), style: const TextStyle(fontSize: 15)),
+              selected: _dueFilter == 'due',
+              onSelected: (_) => setState(() => _dueFilter = 'due'),
+            ),
+            const SizedBox(width: 8),
+            ChoiceChip(
+              label: Text(Lang.t('filter_paid'), style: const TextStyle(fontSize: 15)),
+              selected: _dueFilter == 'paid',
+              onSelected: (_) => setState(() => _dueFilter = 'paid'),
+            ),
+          ]),
+        ),
         Expanded(
           child: filtered.isEmpty
-              ? Center(child: Text(Lang.t('no_customers')))
+              ? Center(child: Text(Lang.t('no_customers'), style: const TextStyle(fontSize: 16)))
               : ListView.builder(
                   itemCount: filtered.length,
                   itemBuilder: (c, i) {
@@ -753,7 +1148,11 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
                     return ListTile(
                       leading: CircleAvatar(radius: 28, child: Text(cust.name.isEmpty ? '?' : cust.name.characters.first, style: const TextStyle(fontSize: 20))),
                       title: Row(children: [
-                        Flexible(child: Text(cust.name, overflow: TextOverflow.ellipsis)),
+                        Flexible(
+                          child: Text(cust.name,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                        ),
                         if (isOldDue) ...[
                           const SizedBox(width: 6),
                           Container(
@@ -762,20 +1161,62 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
                                 color: Colors.red.shade100,
                                 borderRadius: BorderRadius.circular(8)),
                             child: Text(Lang.t('old_due_days').replaceAll('{days}', bn('$oldDays')),
-                                style: TextStyle(color: Colors.red.shade800, fontSize: 11, fontWeight: FontWeight.bold)),
+                                style: TextStyle(color: Colors.red.shade800, fontSize: 13, fontWeight: FontWeight.bold)),
+                          ),
+                        ],
+                        // বাকি ০ আর অন্তত একটা লেনদেন আছে — পরিশোধ সম্পন্ন।
+                        if (t.balance == 0 && _hasTx.contains(cust.id)) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                                color: Colors.green.shade100,
+                                borderRadius: BorderRadius.circular(8)),
+                            child: Text(Lang.t('paid_off'),
+                                style: TextStyle(color: Colors.green.shade800, fontSize: 13, fontWeight: FontWeight.bold)),
                           ),
                         ],
                       ]),
-                      subtitle: Text(bn(cust.phone)),
-                      trailing: Text(Lang.t('due_amount').replaceAll('{amount}', taka(t.balance)),
-                          style: TextStyle(color: t.balance > 0 ? Colors.red : Colors.green, fontWeight: FontWeight.bold)),
+                      subtitle: InkWell(
+                        onTap: () => _copyPhone(cust.phone),
+                        child: Text(bn(cust.phone), style: const TextStyle(fontSize: 15)),
+                      ),
+                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text(Lang.t('due_amount').replaceAll('{amount}', taka(t.balance)),
+                            style: TextStyle(
+                                color: t.balance > 0 ? Colors.red : Colors.green,
+                                fontSize: 20,
+                                fontWeight: FontWeight.bold)),
+                        IconButton(
+                          icon: const Icon(Icons.call, size: 26),
+                          tooltip: Lang.t('call_tooltip'),
+                          onPressed: () => _call(cust.phone),
+                        ),
+                      ]),
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(
                           builder: (_) => Scaffold(
                             appBar: AppBar(
-                              title: Text(cust.name),
+                              title: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(cust.name,
+                                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                                  InkWell(
+                                    onTap: () => _copyPhone(cust.phone),
+                                    child: Text(bn(cust.phone),
+                                        style: const TextStyle(fontSize: 14)),
+                                  ),
+                                ],
+                              ),
                               actions: [
+                                IconButton(
+                                  iconSize: 28,
+                                  icon: const Icon(Icons.call),
+                                  tooltip: Lang.t('call_tooltip'),
+                                  onPressed: () => _call(cust.phone),
+                                ),
                                 if (t.balance > 0)
                                   IconButton(
                                     iconSize: 28,
@@ -786,7 +1227,33 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
                               ],
                             ),
                             // যোগ করার বোতাম LedgerView-এর ভিতরেই আছে।
-                            body: LedgerView(api: widget.api, me: widget.me, customer: cust),
+                            body: Column(children: [
+                              if (t.balance == 0 && _hasTx.contains(cust.id))
+                                Container(
+                                  width: double.infinity,
+                                  margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                                  decoration: BoxDecoration(
+                                      color: Colors.green.shade100,
+                                      borderRadius: BorderRadius.circular(12)),
+                                  child: Row(children: [
+                                    Icon(Icons.check_circle, color: Colors.green.shade800),
+                                    const SizedBox(width: 8),
+                                    Text(Lang.t('paid_off'),
+                                        style: TextStyle(color: Colors.green.shade800, fontSize: 16, fontWeight: FontWeight.bold)),
+                                  ]),
+                                ),
+                              if (cust.address != null && cust.address!.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                                  child: Row(children: [
+                                    const Icon(Icons.location_on, size: 20, color: Colors.grey),
+                                    const SizedBox(width: 6),
+                                    Expanded(child: Text(cust.address!, style: const TextStyle(fontSize: 15))),
+                                  ]),
+                                ),
+                              Expanded(child: LedgerView(api: widget.api, me: widget.me, customer: cust)),
+                            ]),
                           ),
                         ),
                       ).then((_) => _load()),
@@ -798,8 +1265,24 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _createCustomer,
         icon: const Icon(Icons.person_add),
-        label: Text(Lang.t('new_customer')),
+        label: Text(Lang.t('new_customer'), style: const TextStyle(fontSize: 16)),
       ),
     );
   }
+
+  Widget _shopCard(String label, String value, Color color) => Container(
+        padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 8),
+        decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(16)),
+        child: Column(children: [
+          Text(label, style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          Text(value, style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 30)),
+        ]),
+      );
+
+  Widget _todayItem(String label, String value, Color color) => Column(children: [
+        Text(label, style: TextStyle(color: color, fontSize: 14, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 4),
+        Text(value, style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 20)),
+      ]);
 }

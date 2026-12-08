@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 import 'lang.dart';
 import 'local_db.dart';
@@ -6,8 +7,9 @@ import 'models.dart';
 import 'pdf_share.dart';
 import 'utils.dart';
 
-/// মাসিক রিপোর্ট — এই মাসে কত বাকি দিল, কত জমা পেল, নিট কত,
-/// কোন কাস্টমারের কত — মাস বদলে আগের মাসও দেখা যায়।
+/// মাসিক/সাপ্তাহিক রিপোর্ট — ওই সময়ে কত বাকি দিল, কত জমা পেল, নিট কত,
+/// কোন কাস্টমারের কত — মাস/সপ্তাহ বদলে আগেরটাও দেখা যায়।
+/// সপ্তাহ = শনিবার–শুক্রবার (বাংলাদেশের সপ্তাহ)।
 class ReportScreen extends StatefulWidget {
   final ApiClient api;
   final AppUser me;
@@ -18,8 +20,26 @@ class ReportScreen extends StatefulWidget {
 
 class _ReportScreenState extends State<ReportScreen> {
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
+  // সাপ্তাহিক মোড: সপ্তাহের শুরুর শনিবার।
+  bool _weekly = false;
+  late DateTime _weekStart = _saturdayOf(DateTime.now());
   List<LedgerEntry> _all = [];
   bool _loading = true;
+
+  /// ওই তারিখের সপ্তাহের শনিবার (weekday 6 = শনিবার)।
+  static DateTime _saturdayOf(DateTime d) {
+    final date = DateTime(d.year, d.month, d.day);
+    return date.subtract(Duration(days: (date.weekday + 1) % 7));
+  }
+
+  /// সপ্তাহের লেবেল: "৩–৯ জানুয়ারি ২০২৬" (মাস বদলালে দুই মাসের নাম)।
+  String _weekLabel(DateTime start) {
+    final end = start.add(const Duration(days: 6));
+    if (start.month == end.month) {
+      return '${bn('${start.day}')}–${bn('${end.day}')} ${bnMonthYear(end)}';
+    }
+    return '${bn('${start.day}')} ${bnMonthYear(start)} – ${bn('${end.day}')} ${bnMonthYear(end)}';
+  }
 
   @override
   void initState() {
@@ -42,9 +62,53 @@ class _ReportScreenState extends State<ReportScreen> {
       .where((e) => monthKey(parseIso(e.date)) == monthKey(_month))
       .toList();
 
+  /// চলতি মোডের (মাস/সপ্তাহ) এন্ট্রি।
+  List<LedgerEntry> get _periodEntries {
+    if (!_weekly) return _monthEntries;
+    final end = _weekStart.add(const Duration(days: 7));
+    return _all.where((e) {
+      final d = parseIso(e.date);
+      return !d.isBefore(_weekStart) && d.isBefore(end);
+    }).toList();
+  }
+
+  String get _periodLabel => _weekly ? _weekLabel(_weekStart) : bnMonthYear(_month);
+
+  /// সারাংশের লেখা — WhatsApp-এ পাঠানোর জন্য (ভাষা অনুযায়ী)।
+  String _summaryText(List<LedgerEntry> entries, Totals totals, Map<String, List<LedgerEntry>> byCustomer) {
+    final buf = StringBuffer();
+    buf.writeln(_weekly ? Lang.t('summary_title_week') : Lang.t('summary_title_month'));
+    buf.writeln(_periodLabel);
+    buf.writeln('${Lang.t('total_baki')}: ${taka(totals.totalBaki)}');
+    buf.writeln('${Lang.t('total_joma')}: ${taka(totals.totalJoma)}');
+    buf.writeln('${Lang.t('net')}: ${taka(totals.balance)}');
+    buf.writeln(Lang.t('total_transactions').replaceAll('{count}', bn('${entries.length}')));
+    if (!widget.me.isCustomer) {
+      final names = byCustomer.keys.toList()..sort();
+      for (final n in names) {
+        final t = Totals.fromEntries(byCustomer[n]!);
+        buf.writeln('$n: ${Lang.t('baki_amount').replaceAll('{amount}', taka(t.totalBaki))}, ${Lang.t('joma_amount').replaceAll('{amount}', taka(t.totalJoma))}');
+      }
+    }
+    buf.writeln('— ${widget.me.shopName ?? widget.me.name}');
+    return buf.toString();
+  }
+
+  /// সারাংশ WhatsApp-এ খুলে দেয় (নম্বর ছাড়া — যাকে পাঠাতে চায় সে বেছে নেবে)।
+  Future<void> _shareSummaryWhatsApp(List<LedgerEntry> entries, Totals totals, Map<String, List<LedgerEntry>> byCustomer) async {
+    final text = _summaryText(entries, totals, byCustomer);
+    final uri = Uri.parse('https://wa.me/?text=${Uri.encodeComponent(text)}');
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(Lang.t('msg_app_failed'))));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final entries = _monthEntries;
+    final entries = _periodEntries;
     final totals = Totals.fromEntries(entries);
     // কাস্টমার অনুযায়ী ভাগ (দোকানদারের জন্য)।
     final byCustomer = <String, List<LedgerEntry>>{};
@@ -54,22 +118,37 @@ class _ReportScreenState extends State<ReportScreen> {
     final names = byCustomer.keys.toList()..sort();
     return Scaffold(
       appBar: AppBar(
-        title: Text(Lang.t('monthly_report')),
+        title: Text(Lang.t('monthly_report'),
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
         actions: [
+          if (entries.isNotEmpty)
+            IconButton(
+              iconSize: 28,
+              icon: const Icon(Icons.chat, color: Colors.green),
+              tooltip: Lang.t('share_summary_whatsapp'),
+              onPressed: () => _shareSummaryWhatsApp(entries, totals, byCustomer),
+            ),
           if (entries.isNotEmpty)
             IconButton(
               iconSize: 28,
               icon: const Icon(Icons.picture_as_pdf),
               tooltip: Lang.t('send_report_pdf'),
-              onPressed: () {
+              onPressed: () async {
+                final shop = await widget.api.shopHeader(widget.me);
+                if (!context.mounted) return;
                 Navigator.push(
                   context,
                   MaterialPageRoute(
                     builder: (_) => MonthlyPdfPreviewScreen(
                       month: _month,
                       entries: entries,
-                      shopName: widget.me.shopName ?? widget.me.name,
+                      shopName: shop.name,
                       ownerName: widget.me.name,
+                      shopPhone: shop.phone,
+                      shopAddress: shop.address,
+                      title: _weekly
+                          ? '${Lang.t('summary_title_week')} — ${_periodLabel}'
+                          : null,
                     ),
                   ),
                 );
@@ -79,21 +158,48 @@ class _ReportScreenState extends State<ReportScreen> {
       ),
       body: Column(children: [
         Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: SegmentedButton<bool>(
+            segments: [
+              ButtonSegment(value: false, label: Text(Lang.t('monthly'), style: const TextStyle(fontSize: 16))),
+              ButtonSegment(value: true, label: Text(Lang.t('weekly'), style: const TextStyle(fontSize: 16))),
+            ],
+            selected: {_weekly},
+            onSelectionChanged: (s) => setState(() => _weekly = s.first),
+          ),
+        ),
+        Padding(
           padding: const EdgeInsets.all(16),
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             IconButton(
               icon: const Icon(Icons.chevron_left),
-              onPressed: () => setState(() => _month = DateTime(_month.year, _month.month - 1)),
+              onPressed: () => setState(() {
+                if (_weekly) {
+                  _weekStart = _weekStart.subtract(const Duration(days: 7));
+                } else {
+                  _month = DateTime(_month.year, _month.month - 1);
+                }
+              }),
             ),
-            Text(bnMonthYear(_month),
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            Flexible(
+              child: Text(_periodLabel,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            ),
             IconButton(
               icon: const Icon(Icons.chevron_right),
               onPressed: () {
-                final now = DateTime.now();
-                if (_month.year < now.year ||
-                    (_month.year == now.year && _month.month < now.month)) {
-                  setState(() => _month = DateTime(_month.year, _month.month + 1));
+                if (_weekly) {
+                  final current = _saturdayOf(DateTime.now());
+                  if (_weekStart.isBefore(current)) {
+                    setState(() => _weekStart = _weekStart.add(const Duration(days: 7)));
+                  }
+                } else {
+                  final now = DateTime.now();
+                  if (_month.year < now.year ||
+                      (_month.year == now.year && _month.month < now.month)) {
+                    setState(() => _month = DateTime(_month.year, _month.month + 1));
+                  }
                 }
               },
             ),
@@ -114,13 +220,13 @@ class _ReportScreenState extends State<ReportScreen> {
           child: Align(
             alignment: Alignment.centerLeft,
             child: Text(Lang.t('total_transactions').replaceAll('{count}', bn('${entries.length}')),
-                style: const TextStyle(fontSize: 15)),
+                style: const TextStyle(fontSize: 16)),
           ),
         ),
         if (_loading) const LinearProgressIndicator(),
         Expanded(
           child: entries.isEmpty
-              ? Center(child: Text(Lang.t('no_transactions_month')))
+              ? Center(child: Text(_weekly ? Lang.t('no_transactions_week') : Lang.t('no_transactions_month'), style: const TextStyle(fontSize: 16)))
               : widget.me.isCustomer
                   ? _entryList(entries)
                   : ListView.builder(
@@ -129,17 +235,18 @@ class _ReportScreenState extends State<ReportScreen> {
                         final n = names[i];
                         final t = Totals.fromEntries(byCustomer[n]!);
                         return ListTile(
-                          leading: CircleAvatar(child: Text(n.isEmpty ? '?' : n.characters.first)),
-                          title: Text(n),
-                          subtitle: Text(Lang.t('transactions_count').replaceAll('{count}', bn('${byCustomer[n]!.length}'))),
+                          leading: CircleAvatar(child: Text(n.isEmpty ? '?' : n.characters.first, style: const TextStyle(fontSize: 18))),
+                          title: Text(n, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                          subtitle: Text(Lang.t('transactions_count').replaceAll('{count}', bn('${byCustomer[n]!.length}')),
+                              style: const TextStyle(fontSize: 15)),
                           trailing: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
                               Text(Lang.t('baki_amount').replaceAll('{amount}', taka(t.totalBaki)),
-                                  style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                                  style: const TextStyle(color: Colors.red, fontSize: 18, fontWeight: FontWeight.bold)),
                               Text(Lang.t('joma_amount').replaceAll('{amount}', taka(t.totalJoma)),
-                                  style: const TextStyle(color: Colors.green)),
+                                  style: const TextStyle(color: Colors.green, fontSize: 18, fontWeight: FontWeight.bold)),
                             ],
                           ),
                         );
@@ -155,10 +262,10 @@ class _ReportScreenState extends State<ReportScreen> {
         decoration: BoxDecoration(
             color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(16)),
         child: Column(children: [
-          Text(label, style: TextStyle(color: color, fontSize: 15, fontWeight: FontWeight.w600)),
+          Text(label, style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
           Text(taka(amount),
-              style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 24)),
+              style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 28)),
         ]),
       );
 
@@ -172,10 +279,12 @@ class _ReportScreenState extends State<ReportScreen> {
               child: Icon(e.isBaki ? Icons.shopping_bag : Icons.payments,
                   color: e.isBaki ? Colors.red : Colors.green),
             ),
-            title: Text('${e.isBaki ? Lang.t('baki') : Lang.t('joma')}  ${taka(e.amount)}'),
+            title: Text('${e.isBaki ? Lang.t('baki') : Lang.t('joma')}  ${taka(e.amount)}',
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
             subtitle: Text('${bnDate(parseIso(e.date))}'
                 '${e.paymentMethodBn.isEmpty ? '' : ' • ${e.paymentMethodBn}'}'
-                '${e.note.isEmpty ? '' : ' — ${e.note}'}'),
+                '${e.note.isEmpty ? '' : ' — ${e.note}'}',
+                style: const TextStyle(fontSize: 15)),
           );
         },
       );

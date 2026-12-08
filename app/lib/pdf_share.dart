@@ -1,3 +1,4 @@
+
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -100,14 +101,16 @@ class CustomerPdfPreviewScreen extends StatelessWidget {
   final AppUser customer;
   final List<LedgerEntry> entries;
   final String shopName;
+  final String shopPhone;
+  final String shopAddress;
   const CustomerPdfPreviewScreen(
-      {super.key, required this.customer, required this.entries, required this.shopName});
+      {super.key, required this.customer, required this.entries, required this.shopName, this.shopPhone = '', this.shopAddress = ''});
 
   @override
   Widget build(BuildContext context) {
-    final view = LedgerPdfView(customer: customer, entries: entries, shopName: shopName);
+    final view = LedgerPdfView(customer: customer, entries: entries, shopName: shopName, shopPhone: shopPhone, shopAddress: shopAddress);
     return Scaffold(
-      appBar: AppBar(title: Text(Lang.t('pdf_ledger_appbar'))),
+      appBar: AppBar(title: Text(Lang.t('pdf_ledger_appbar'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
       body: SingleChildScrollView(child: view),
       bottomNavigationBar: SafeArea(
         child: Padding(
@@ -130,7 +133,7 @@ class CustomerPdfPreviewScreen extends StatelessWidget {
               }
             },
             icon: const Icon(Icons.share),
-            label: Text(Lang.t('share_pdf')),
+            label: Text(Lang.t('share_pdf'), style: const TextStyle(fontSize: 17)),
           ),
         ),
       ),
@@ -144,15 +147,18 @@ class MonthlyPdfPreviewScreen extends StatelessWidget {
   final List<LedgerEntry> entries;
   final String shopName;
   final String ownerName;
+  final String shopPhone;
+  final String shopAddress;
+  final String? title;
   const MonthlyPdfPreviewScreen(
-      {super.key, required this.month, required this.entries, required this.shopName, required this.ownerName});
+      {super.key, required this.month, required this.entries, required this.shopName, required this.ownerName, this.shopPhone = '', this.shopAddress = '', this.title});
 
   @override
   Widget build(BuildContext context) {
     final view = MonthlyPdfView(
-        month: month, entries: entries, shopName: shopName, ownerName: ownerName);
+        month: month, entries: entries, shopName: shopName, ownerName: ownerName, shopPhone: shopPhone, shopAddress: shopAddress, title: title);
     return Scaffold(
-      appBar: AppBar(title: Text(Lang.t('pdf_monthly_appbar'))),
+      appBar: AppBar(title: Text(Lang.t('pdf_monthly_appbar'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
       body: SingleChildScrollView(child: view),
       bottomNavigationBar: SafeArea(
         child: Padding(
@@ -176,7 +182,51 @@ class MonthlyPdfPreviewScreen extends StatelessWidget {
               }
             },
             icon: const Icon(Icons.share),
-            label: Text(Lang.t('share_pdf')),
+            label: Text(Lang.t('share_pdf'), style: const TextStyle(fontSize: 17)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// পুরো দোকানের বাকির তালিকা — প্রিভিউ দেখে PDF শেয়ার করার পর্দা।
+class ShopDueListPdfPreviewScreen extends StatelessWidget {
+  final List<({AppUser customer, double balance})> due;
+  final String shopName;
+  final String shopPhone;
+  final String shopAddress;
+  const ShopDueListPdfPreviewScreen(
+      {super.key, required this.due, required this.shopName, this.shopPhone = '', this.shopAddress = ''});
+
+  @override
+  Widget build(BuildContext context) {
+    final view = ShopDueListPdfView(due: due, shopName: shopName, shopPhone: shopPhone, shopAddress: shopAddress);
+    return Scaffold(
+      appBar: AppBar(title: Text(Lang.t('all_due_pdf'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+      body: SingleChildScrollView(child: view),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: FilledButton.icon(
+            onPressed: () async {
+              try {
+                await shareWidgetAsPdf(
+                  context: context,
+                  content: view,
+                  fileName: 'hisab-due-list.pdf',
+                  shareText: Lang.t('share_due_text').replaceAll('{shop}', shopName),
+                  subject: Lang.t('share_due_subject'),
+                );
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(Lang.t('pdf_failed').replaceAll('{error}', '$e'))));
+                }
+              }
+            },
+            icon: const Icon(Icons.share),
+            label: Text(Lang.t('share_pdf'), style: const TextStyle(fontSize: 17)),
           ),
         ),
       ),

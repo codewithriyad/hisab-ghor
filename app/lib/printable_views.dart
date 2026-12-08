@@ -17,10 +17,10 @@ TextStyle _t(double size, {FontWeight? weight, Color? color}) =>
 Widget _pdfHeader(String shopName, String title, List<String> lines) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(shopName, style: _t(24, weight: FontWeight.bold)),
-        Text(title, style: _t(13, color: Colors.grey.shade700)),
+        Text(shopName, style: _t(26, weight: FontWeight.bold)),
+        Text(title, style: _t(15, color: Colors.grey.shade700)),
         const SizedBox(height: 6),
-        for (final l in lines) Text(l, style: _t(13)),
+        for (final l in lines) Text(l, style: _t(14)),
         const SizedBox(height: 8),
         const Divider(thickness: 2),
       ],
@@ -32,7 +32,7 @@ Widget _pdfTotalsRow(List<(String, double)> items) => Padding(
         children: items
             .map((it) => Expanded(
                   child: Text('${it.$1}: ${taka(it.$2)}',
-                      style: _t(13, weight: FontWeight.bold)),
+                      style: _t(15, weight: FontWeight.bold)),
                 ))
             .toList(),
       ),
@@ -43,7 +43,7 @@ TableRow _pdfTableHeader(List<String> headers) => TableRow(
       children: headers
           .map((h) => Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-                child: Text(h, style: _t(12, weight: FontWeight.bold, color: Colors.white)),
+                child: Text(h, style: _t(14, weight: FontWeight.bold, color: Colors.white)),
               ))
           .toList(),
     );
@@ -52,17 +52,25 @@ TableRow _pdfTableRow(List<String> cells) => TableRow(
       children: cells
           .map((c) => Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
-                child: Text(c, style: _t(12)),
+                child: Text(c, style: _t(14)),
               ))
           .toList(),
     );
+
+/// দোকানের ফোন/ঠিকানার লাইন — খালি থাকলে বাদ যায়।
+List<String> shopInfoLines(String phone, String address) => [
+      if (phone.isNotEmpty) Lang.t('pdf_phone').replaceAll('{phone}', bn(phone)),
+      if (address.isNotEmpty) Lang.t('pdf_address').replaceAll('{address}', address),
+    ];
 
 /// এক কাস্টমারের পুরো হিসাবের ছাপার পাতা।
 class LedgerPdfView extends StatelessWidget {
   final AppUser customer;
   final List<LedgerEntry> entries;
   final String shopName;
-  const LedgerPdfView({super.key, required this.customer, required this.entries, required this.shopName});
+  final String shopPhone;
+  final String shopAddress;
+  const LedgerPdfView({super.key, required this.customer, required this.entries, required this.shopName, this.shopPhone = '', this.shopAddress = ''});
 
   @override
   Widget build(BuildContext context) {
@@ -74,6 +82,9 @@ class LedgerPdfView extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         _pdfHeader(shopName, Lang.t('pdf_ledger_title'), [
           Lang.t('pdf_name_mobile').replaceAll('{name}', customer.name).replaceAll('{phone}', bn(customer.phone)),
+          ...shopInfoLines(shopPhone, shopAddress),
+          if (customer.address != null && customer.address!.isNotEmpty)
+            Lang.t('pdf_customer_address').replaceAll('{address}', customer.address!),
           Lang.t('pdf_date').replaceAll('{date}', bnDate(DateTime.now())),
         ]),
         Table(
@@ -106,12 +117,16 @@ class LedgerPdfView extends StatelessWidget {
 }
 
 /// মাসিক রিপোর্টের ছাপার পাতা।
+/// সাপ্তাহিক মোডে [title] দিলে মাসের নামের বদলে সপ্তাহের শিরোনাম ছাপা হয়।
 class MonthlyPdfView extends StatelessWidget {
   final DateTime month;
   final List<LedgerEntry> entries;
   final String shopName;
   final String ownerName;
-  const MonthlyPdfView({super.key, required this.month, required this.entries, required this.shopName, required this.ownerName});
+  final String shopPhone;
+  final String shopAddress;
+  final String? title;
+  const MonthlyPdfView({super.key, required this.month, required this.entries, required this.shopName, required this.ownerName, this.shopPhone = '', this.shopAddress = '', this.title});
 
   @override
   Widget build(BuildContext context) {
@@ -121,8 +136,9 @@ class MonthlyPdfView extends StatelessWidget {
       color: const Color(0xFFF7F3EA),
       padding: const EdgeInsets.all(24),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _pdfHeader(shopName, Lang.t('pdf_monthly_title').replaceAll('{month}', bnMonthYear(month)), [
+        _pdfHeader(shopName, title ?? Lang.t('pdf_monthly_title').replaceAll('{month}', bnMonthYear(month)), [
           ownerName,
+          ...shopInfoLines(shopPhone, shopAddress),
           Lang.t('total_transactions').replaceAll('{count}', bn('${sorted.length}')),
         ]),
         Table(
@@ -151,6 +167,114 @@ class MonthlyPdfView extends StatelessWidget {
           (Lang.t('total_joma'), totals.totalJoma),
           (Lang.t('net'), totals.balance),
         ]),
+      ]),
+    );
+  }
+}
+
+/// পুরো দোকানের বাকির তালিকার ছাপার পাতা — যাদের বাকি আছে
+/// শুধু তারাই, বাকি বেশি যাদের তারা উপরে, শেষে মোট বাকি।
+class ShopDueListPdfView extends StatelessWidget {
+  final List<({AppUser customer, double balance})> due;
+  final String shopName;
+  final String shopPhone;
+  final String shopAddress;
+  const ShopDueListPdfView({super.key, required this.due, required this.shopName, this.shopPhone = '', this.shopAddress = ''});
+
+  @override
+  Widget build(BuildContext context) {
+    final sorted = [...due]..sort((a, b) => b.balance.compareTo(a.balance));
+    final total = sorted.fold(0.0, (s, e) => s + e.balance);
+    return Container(
+      color: const Color(0xFFF7F3EA),
+      padding: const EdgeInsets.all(24),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _pdfHeader(shopName, Lang.t('pdf_due_list_title'), [
+          ...shopInfoLines(shopPhone, shopAddress),
+          Lang.t('pdf_date').replaceAll('{date}', bnDate(DateTime.now())),
+          Lang.t('remind_all_header')
+              .replaceAll('{count}', bn('${sorted.length}'))
+              .replaceAll('{amount}', taka(total)),
+        ]),
+        Table(
+          border: TableBorder.all(color: Colors.grey.shade400),
+          columnWidths: const {
+            0: FixedColumnWidth(36),
+            1: FlexColumnWidth(),
+            2: FixedColumnWidth(120),
+            3: FixedColumnWidth(100),
+          },
+          children: [
+            _pdfTableHeader(['#', Lang.t('customer'), Lang.t('mobile_number'), Lang.t('baki')]),
+            for (var i = 0; i < sorted.length; i++)
+              _pdfTableRow([
+                bn('${i + 1}'),
+                sorted[i].customer.name,
+                bn(sorted[i].customer.phone),
+                taka(sorted[i].balance),
+              ]),
+          ],
+        ),
+        _pdfTotalsRow([(Lang.t('total_baki'), total)]),
+      ]),
+    );
+  }
+}
+
+/// জমার রসিদের ছাপার পাতা।
+class ReceiptPdfView extends StatelessWidget {
+  final String shopName;
+  final String shopPhone;
+  final String shopAddress;
+  final AppUser customer;
+  final double amount;
+  final String method; // cash | bkash | nagad
+  final DateTime date;
+  final double balanceAfter;
+  const ReceiptPdfView({
+    super.key,
+    required this.shopName,
+    required this.customer,
+    required this.amount,
+    required this.method,
+    required this.date,
+    required this.balanceAfter,
+    this.shopPhone = '',
+    this.shopAddress = '',
+  });
+
+  String get _methodLabel => switch (method) {
+        'bkash' => Lang.t('pay_bkash'),
+        'nagad' => Lang.t('pay_nagad'),
+        _ => Lang.t('pay_cash'),
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: const Color(0xFFF7F3EA),
+      padding: const EdgeInsets.all(24),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _pdfHeader(shopName, Lang.t('receipt_title'), [
+          ...shopInfoLines(shopPhone, shopAddress),
+        ]),
+        const SizedBox(height: 8),
+        Text(Lang.t('receipt_customer').replaceAll('{name}', customer.name),
+            style: _t(16)),
+        const SizedBox(height: 6),
+        Text(Lang.t('receipt_amount').replaceAll('{amount}', taka(amount)),
+            style: _t(22, weight: FontWeight.bold)),
+        const SizedBox(height: 6),
+        Text(Lang.t('receipt_method').replaceAll('{method}', _methodLabel),
+            style: _t(16)),
+        const SizedBox(height: 6),
+        Text(Lang.t('receipt_date').replaceAll('{date}', bnDate(date)),
+            style: _t(16)),
+        const SizedBox(height: 12),
+        const Divider(thickness: 2),
+        const SizedBox(height: 8),
+        Text(Lang.t('receipt_balance').replaceAll('{amount}', taka(balanceAfter)),
+            style: _t(18, weight: FontWeight.bold)),
       ]),
     );
   }

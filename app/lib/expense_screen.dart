@@ -66,7 +66,8 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(builder: (c, setS) => AlertDialog(
-            title: Text(Lang.t('new_expense')),
+            title: Text(Lang.t('new_expense'),
+                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
             content: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 TextField(
@@ -106,8 +107,8 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
               ]),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Lang.t('cancel'))),
-              FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Lang.t('save'))),
+              TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Lang.t('cancel'), style: const TextStyle(fontSize: 16))),
+              FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Lang.t('save'), style: const TextStyle(fontSize: 16))),
             ],
           )),
     );
@@ -135,11 +136,13 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Text(Lang.t('delete_expense_title')),
-        content: Text('${expenseCategoryLabel(e.category)} — ${taka(e.amount)} (${bnDate(parseIso(e.date))})'),
+        title: Text(Lang.t('delete_expense_title'),
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        content: Text('${expenseCategoryLabel(e.category)} — ${taka(e.amount)} (${bnDate(parseIso(e.date))})',
+            style: const TextStyle(fontSize: 16)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Lang.t('no'))),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Lang.t('yes_delete'))),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(Lang.t('no'), style: const TextStyle(fontSize: 16))),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(Lang.t('yes_delete'), style: const TextStyle(fontSize: 16))),
         ],
       ),
     );
@@ -191,16 +194,16 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
               borderRadius: BorderRadius.circular(16)),
           child: Column(children: [
             Text(Lang.t('month_total_expense'),
-                style: const TextStyle(color: Colors.orange, fontSize: 15, fontWeight: FontWeight.w600)),
+                style: const TextStyle(color: Colors.orange, fontSize: 16, fontWeight: FontWeight.w600)),
             const SizedBox(height: 4),
             Text(taka(_monthTotal),
-                style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.bold, fontSize: 28)),
+                style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.bold, fontSize: 30)),
           ]),
         ),
         if (_loading) const LinearProgressIndicator(),
         Expanded(
           child: items.isEmpty
-              ? Center(child: Text(Lang.t('no_expenses_month')))
+              ? Center(child: Text(Lang.t('no_expenses_month'), style: const TextStyle(fontSize: 16)))
               : ListView.builder(
                   itemCount: items.length,
                   itemBuilder: (c, i) {
@@ -210,9 +213,11 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
                         backgroundColor: Colors.orange.shade100,
                         child: const Icon(Icons.receipt_long, color: Colors.orange),
                       ),
-                      title: Text('${expenseCategoryLabel(e.category)}  ${taka(e.amount)}'),
+                      title: Text('${expenseCategoryLabel(e.category)}  ${taka(e.amount)}',
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
                       subtitle: Text(
-                          '${bnDate(parseIso(e.date))}${e.note.isEmpty ? '' : ' — ${e.note}'}'),
+                          '${bnDate(parseIso(e.date))}${e.note.isEmpty ? '' : ' — ${e.note}'}',
+                          style: const TextStyle(fontSize: 15)),
                       trailing: IconButton(
                         icon: const Icon(Icons.delete, color: Colors.red),
                         onPressed: () => _delete(e),

@@ -41,6 +41,46 @@ class ApiClient {
     await p.setString(_kUser, jsonEncode(user.toJson()));
   }
 
+  /// লগইন করা ইউজারের তথ্য আপডেট (টোকেন ছোঁয়া হয় না) —
+  /// প্রোফাইল বদলানোর পর me_json তাজা রাখতে।
+  Future<void> saveUser(AppUser user) async {
+    final p = await SharedPreferences.getInstance();
+    me = user;
+    await p.setString(_kUser, jsonEncode(user.toJson()));
+  }
+
+  /// পিন বদলানো — পুরনো পিন মিললে তবেই নতুন পিন বসে।
+  Future<void> changePin(String oldPin, String newPin) async {
+    await _req('PUT', '/auth/pin', {'old_pin': oldPin, 'new_pin': newPin});
+  }
+
+  /// প্রোফাইল বদলানো (নাম / দোকানের নাম / দোকানের ঠিকানা)।
+  Future<AppUser> updateProfile(Map<String, dynamic> body) async {
+    final res = await _req('PUT', '/auth/profile', body);
+    final user = AppUser.fromJson(res['user']);
+    await saveUser(user);
+    return user;
+  }
+
+  /// PDF হেডারের দোকানের তথ্য — দোকানদারের নিজের, কাস্টমারের
+  /// ক্ষেত্রে তার দোকানের (/api/shops থেকে)।
+  Future<({String name, String phone, String address})> shopHeader(AppUser me) async {
+    if (me.isShopkeeper || me.isOwner) {
+      return (name: me.shopName ?? me.name, phone: me.phone, address: me.shopAddress ?? '');
+    }
+    try {
+      final shops = await listShops();
+      final s = shops.firstWhere((x) => '${x['id']}' == me.shopkeeperId);
+      return (
+        name: '${s['shop_name'] ?? s['name'] ?? ''}',
+        phone: '${s['phone'] ?? ''}',
+        address: '${s['shop_address'] ?? ''}',
+      );
+    } catch (_) {
+      return (name: me.shopName ?? me.name, phone: '', address: '');
+    }
+  }
+
   Future<void> clearSession() async {
     final p = await SharedPreferences.getInstance();
     token = null;

@@ -20,7 +20,8 @@ class SettingsScreen extends StatefulWidget {
   final AppUser me;
   final bool darkMode;
   final ValueChanged<bool> onDarkModeChanged;
-  const SettingsScreen({super.key, required this.api, required this.me, required this.darkMode, required this.onDarkModeChanged});
+  final ValueChanged<AppUser>? onProfileChanged;
+  const SettingsScreen({super.key, required this.api, required this.me, required this.darkMode, required this.onDarkModeChanged, this.onProfileChanged});
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
@@ -28,6 +29,18 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final _serverCtrl = TextEditingController();
   final _clientIdCtrl = TextEditingController();
+  // প্রোফাইল (নাম / দোকানের নাম / দোকানের ঠিকানা)।
+  final _nameCtrl = TextEditingController();
+  final _shopNameCtrl = TextEditingController();
+  final _shopAddressCtrl = TextEditingController();
+  // কাস্টমারের নিজের ঠিকানা (দোকানের ঠিকানা থেকে আলাদা)।
+  final _addressCtrl = TextEditingController();
+  // পিন বদলানো।
+  final _oldPinCtrl = TextEditingController();
+  final _newPinCtrl = TextEditingController();
+  final _newPin2Ctrl = TextEditingController();
+  bool _profileBusy = false;
+  bool _pinBusy = false;
   final _drive = DriveBackupService();
   String _backupTime = '00:00';
   bool _autoBackup = true;
@@ -43,7 +56,76 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _serverCtrl.text = widget.api.baseUrl;
+    _nameCtrl.text = widget.me.name;
+    _shopNameCtrl.text = widget.me.shopName ?? '';
+    _shopAddressCtrl.text = widget.me.shopAddress ?? '';
+    _addressCtrl.text = widget.me.address ?? '';
     _loadPrefs();
+  }
+
+  /// প্রোফাইল সংরক্ষণ — নাম (সবাই), দোকানের নাম + ঠিকানা (শুধু দোকানদার)।
+  Future<void> _saveProfile() async {
+    final name = _nameCtrl.text.trim();
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Lang.t('enter_name'))));
+      return;
+    }
+    setState(() => _profileBusy = true);
+    try {
+      final updated = await widget.api.updateProfile({
+        'name': name,
+        if (widget.me.isShopkeeper) 'shop_name': _shopNameCtrl.text.trim(),
+        if (widget.me.isShopkeeper) 'shop_address': _shopAddressCtrl.text.trim(),
+        if (widget.me.isCustomer) 'address': _addressCtrl.text.trim(),
+      });
+      await LocalDb.saveUsers([updated]);
+      widget.onProfileChanged?.call(updated);
+      if (mounted) {
+        setState(() {
+          _nameCtrl.text = updated.name;
+          _shopNameCtrl.text = updated.shopName ?? '';
+          _shopAddressCtrl.text = updated.shopAddress ?? '';
+          _addressCtrl.text = updated.address ?? '';
+        });
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Lang.t('profile_saved'))));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))));
+      }
+    } finally {
+      if (mounted) setState(() => _profileBusy = false);
+    }
+  }
+
+  /// পিন বদলানো — পুরনো পিন মিললে তবেই নতুন পিন বসে।
+  Future<void> _changePin() async {
+    final oldPin = _oldPinCtrl.text.trim();
+    final newPin = _newPinCtrl.text.trim();
+    if (!RegExp(r'^\d{4}$').hasMatch(oldPin) || !RegExp(r'^\d{4}$').hasMatch(newPin)) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Lang.t('enter_pin'))));
+      return;
+    }
+    if (newPin != _newPin2Ctrl.text.trim()) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Lang.t('pin_mismatch'))));
+      return;
+    }
+    setState(() => _pinBusy = true);
+    try {
+      await widget.api.changePin(oldPin, newPin);
+      _oldPinCtrl.clear();
+      _newPinCtrl.clear();
+      _newPin2Ctrl.clear();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Lang.t('pin_changed'))));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))));
+      }
+    } finally {
+      if (mounted) setState(() => _pinBusy = false);
+    }
   }
 
   Future<void> _loadPrefs() async {
@@ -222,7 +304,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(Lang.t('settings_backup'))),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        Text(Lang.t('language_section'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        Text(Lang.t('language_section'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         const SizedBox(height: 8),
         SegmentedButton<String>(
           segments: const [
@@ -238,7 +320,69 @@ class _SettingsScreenState extends State<SettingsScreen> {
           },
         ),
         const Divider(height: 32),
-        Text(Lang.t('server'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        Text(Lang.t('profile_section'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _nameCtrl,
+          decoration: InputDecoration(labelText: Lang.t('your_name'), border: const OutlineInputBorder()),
+        ),
+        if (widget.me.isShopkeeper) ...[
+          const SizedBox(height: 8),
+          TextField(
+            controller: _shopNameCtrl,
+            decoration: InputDecoration(labelText: Lang.t('shop_name'), border: const OutlineInputBorder()),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _shopAddressCtrl,
+            decoration: InputDecoration(labelText: Lang.t('shop_address'), border: const OutlineInputBorder()),
+          ),
+        ],
+        if (widget.me.isCustomer) ...[
+          const SizedBox(height: 8),
+          TextField(
+            controller: _addressCtrl,
+            decoration: InputDecoration(labelText: Lang.t('address_label'), border: const OutlineInputBorder()),
+          ),
+        ],
+        const SizedBox(height: 8),
+        FilledButton(
+          onPressed: _profileBusy ? null : _saveProfile,
+          child: Text(Lang.t('save'), style: const TextStyle(fontSize: 16)),
+        ),
+        const Divider(height: 32),
+        Text(Lang.t('change_pin_title'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _oldPinCtrl,
+          keyboardType: TextInputType.number,
+          maxLength: 4,
+          obscureText: true,
+          decoration: InputDecoration(labelText: Lang.t('old_pin'), border: const OutlineInputBorder(), counterText: ''),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _newPinCtrl,
+          keyboardType: TextInputType.number,
+          maxLength: 4,
+          obscureText: true,
+          decoration: InputDecoration(labelText: Lang.t('new_pin'), border: const OutlineInputBorder(), counterText: ''),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _newPin2Ctrl,
+          keyboardType: TextInputType.number,
+          maxLength: 4,
+          obscureText: true,
+          decoration: InputDecoration(labelText: Lang.t('new_pin_again'), border: const OutlineInputBorder(), counterText: ''),
+        ),
+        const SizedBox(height: 8),
+        FilledButton(
+          onPressed: _pinBusy ? null : _changePin,
+          child: Text(Lang.t('change_pin_title'), style: const TextStyle(fontSize: 16)),
+        ),
+        const Divider(height: 32),
+        Text(Lang.t('server'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         const SizedBox(height: 8),
         TextField(
           controller: _serverCtrl,
@@ -248,9 +392,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         FilledButton(onPressed: _saveServerUrl, child: Text(Lang.t('save_server_url'))),
         Text(
           Lang.t('server_note'),
-          style: const TextStyle(fontSize: 12, color: Colors.grey)),
+          style: const TextStyle(fontSize: 13, color: Colors.grey)),
         const Divider(height: 32),
-        Text(Lang.t('appearance'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        Text(Lang.t('appearance'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         SwitchListTile(
           title: Text(Lang.t('dark_mode')),
           subtitle: Text(Lang.t('dark_mode_sub')),
@@ -262,7 +406,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         if (widget.me.isShopkeeper) ...[
           const Divider(height: 32),
-          Text(Lang.t('notifications'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          Text(Lang.t('notifications'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
           SwitchListTile(
             title: Text(Lang.t('notify_new_entries')),
             subtitle: Text(Lang.t('notify_new_entries_sub')),
@@ -281,18 +425,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ],
         const Divider(height: 32),
-        Text(Lang.t('backup_ownership_title'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        Text(Lang.t('backup_ownership_title'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         const SizedBox(height: 8),
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(color: Colors.green.shade50, borderRadius: BorderRadius.circular(12)),
           child: Text(
             Lang.t('backup_ownership_body').replaceAll('{scope}', scopeText),
-            style: const TextStyle(fontSize: 13),
+            style: const TextStyle(fontSize: 15),
           ),
         ),
         const Divider(height: 32),
-        Text(Lang.t('drive_backup'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        Text(Lang.t('drive_backup'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         ListTile(
           title: Text(_driveEmail == null
               ? Lang.t('drive_not_connected')
@@ -337,7 +481,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (_driveMsg.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text(_driveMsg, style: const TextStyle(fontSize: 13, color: Colors.red)),
+            child: Text(_driveMsg, style: const TextStyle(fontSize: 15, color: Colors.red)),
           ),
         const SizedBox(height: 12),
         ExpansionTile(
@@ -347,13 +491,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               padding: const EdgeInsets.all(12),
               child: Text(
                 Lang.t('drive_setup_body'),
-                style: const TextStyle(fontSize: 13),
+                style: const TextStyle(fontSize: 15),
               ),
             ),
           ],
         ),
         const Divider(height: 32),
-        Text(Lang.t('daily_backup'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        Text(Lang.t('daily_backup'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         SwitchListTile(
           title: Text(Lang.t('auto_backup_daily')),
           subtitle: Text(Lang.t('auto_backup_sub').replaceAll('{time}', bn(_backupTime))),
@@ -372,7 +516,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onTap: _pickTime,
         ),
         const Divider(height: 32),
-        Text(Lang.t('json_export_import'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        Text(Lang.t('json_export_import'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         Row(children: [
           Expanded(child: OutlinedButton(onPressed: _exportJsonFile, child: Text(Lang.t('export_json')))),
           const SizedBox(width: 8),
@@ -381,7 +525,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 16),
         Text(
           Lang.t('settings_footer_note'),
-          style: const TextStyle(fontSize: 12, color: Colors.grey)),
+          style: const TextStyle(fontSize: 13, color: Colors.grey)),
       ]),
     );
   }

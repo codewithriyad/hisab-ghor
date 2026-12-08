@@ -28,6 +28,24 @@ class NotifyService {
     return await a?.requestNotificationsPermission() ?? true;
   }
 
+  static Future<void> showNewCustomer(String name) async {
+    await init();
+    await _plugin.show(
+      id: 1002,
+      title: Lang.t('new_customer_title'),
+      body: Lang.t('new_customer_body').replaceAll('{name}', name),
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(
+          'hisab-ghor-entries',
+          Lang.t('notify_channel'),
+          channelDescription: Lang.t('notify_channel_desc'),
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+      ),
+    );
+  }
+
   static Future<void> showNewEntries(
       List<LedgerEntry> fresh, String shopName) async {
     await init();
@@ -89,6 +107,25 @@ Future<bool> checkNewEntries() async {
     final ids = entries.map((e) => e.id).toList();
     await p.setStringList(
         'notify_seen_ids', ids.length > 500 ? ids.sublist(ids.length - 500) : ids);
+    // নতুন কাস্টমার — দোকানে নতুন অ্যাকাউন্ট খুললে জানান।
+    final customers = await api.listCustomers();
+    final seenCustomers = p.getStringList('notify_seen_customer_ids');
+    if (seenCustomers == null) {
+      // প্রথমবার: এখনকার কাস্টমারদের শুধু চিনে রাখো, জানান দিয়ো না —
+      // নাহলে পুরনো সব কাস্টমারের নোটিফিকেশন একসাথে আসত।
+      await p.setStringList(
+          'notify_seen_customer_ids', customers.map((c) => c.id).toList());
+    } else {
+      final seenSet = seenCustomers.toSet();
+      final freshCustomers =
+          customers.where((c) => !seenSet.contains(c.id)).toList();
+      for (final c in freshCustomers) {
+        await NotifyService.showNewCustomer(c.name);
+      }
+      final cIds = customers.map((c) => c.id).toList();
+      await p.setStringList('notify_seen_customer_ids',
+          cIds.length > 500 ? cIds.sublist(cIds.length - 500) : cIds);
+    }
     return true;
   } catch (_) {
     return true; // ব্যাকগ্রাউন্ড চেক ফেইল করলে অ্যাপের কিছু ভাঙে না

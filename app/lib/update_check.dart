@@ -135,23 +135,25 @@ class _ForceUpdateScreenState extends State<ForceUpdateScreen> {
           Text(
             Lang.t('update_body').replaceAll('{version}', widget.version),
             textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 16),
           ),
           const SizedBox(height: 20),
           if (_busy) ...[
             LinearProgressIndicator(
                 value: _progress > 0 ? _progress / 100 : null),
             const SizedBox(height: 8),
-            Text(Lang.t('downloading').replaceAll('{progress}', '$_progress')),
+            Text(Lang.t('downloading').replaceAll('{progress}', '$_progress'),
+                style: const TextStyle(fontSize: 15)),
           ] else
             FilledButton.icon(
               onPressed: _startUpdate,
               icon: const Icon(Icons.download),
-              label: Text(Lang.t('update_now')),
+              label: Text(Lang.t('update_now'), style: const TextStyle(fontSize: 16)),
             ),
           if (_error != null) ...[
             const SizedBox(height: 12),
             Text(_error!, textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.red)),
+                style: const TextStyle(color: Colors.red, fontSize: 15)),
           ],
         ]),
       ),

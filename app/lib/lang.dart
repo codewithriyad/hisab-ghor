@@ -862,5 +862,211 @@ class Lang {
       'bn': 'সার্ভার থেকে সিঙ্ক',
       'en': 'Sync from server',
     },
+    // ----- v1.3.0 -----
+    'total_customers': {
+      'bn': 'মোট কাস্টমার',
+      'en': 'Total customers',
+    },
+    'all_due_pdf': {
+      'bn': 'সব বাকির PDF',
+      'en': 'All dues PDF',
+    },
+    'remind_all': {
+      'bn': 'সবাইকে রিমাইন্ডার',
+      'en': 'Remind everyone',
+    },
+    'no_due': {
+      'bn': 'কারো বাকি নেই',
+      'en': 'No one has dues',
+    },
+    'remind_all_header': {
+      'bn': '{count} জনের বাকি আছে, মোট {amount}',
+      'en': '{count} people owe, total {amount}',
+    },
+    'due_list_title': {
+      'bn': 'সব বাকির তালিকা',
+      'en': 'All dues list',
+    },
+    'pdf_due_list_title': {
+      'bn': 'বাকির তালিকা',
+      'en': 'Dues list',
+    },
+    'share_due_text': {
+      'bn': 'বাকির তালিকা — {shop}',
+      'en': 'Dues list — {shop}',
+    },
+    'share_due_subject': {
+      'bn': 'বাকির তালিকা',
+      'en': 'Dues list',
+    },
+    'pdf_phone': {
+      'bn': 'ফোন: {phone}',
+      'en': 'Phone: {phone}',
+    },
+    'pdf_address': {
+      'bn': 'ঠিকানা: {address}',
+      'en': 'Address: {address}',
+    },
+    'receipt_title': {
+      'bn': 'জমার রসিদ',
+      'en': 'Payment receipt',
+    },
+    'receipt_shop': {
+      'bn': 'দোকান: {shop}',
+      'en': 'Shop: {shop}',
+    },
+    'receipt_customer': {
+      'bn': 'কাস্টমার: {name}',
+      'en': 'Customer: {name}',
+    },
+    'receipt_amount': {
+      'bn': 'জমার পরিমাণ: {amount}',
+      'en': 'Paid amount: {amount}',
+    },
+    'receipt_method': {
+      'bn': 'মাধ্যম: {method}',
+      'en': 'Method: {method}',
+    },
+    'receipt_date': {
+      'bn': 'তারিখ: {date}',
+      'en': 'Date: {date}',
+    },
+    'receipt_balance': {
+      'bn': 'জমার পরের বাকি: {amount}',
+      'en': 'Balance after payment: {amount}',
+    },
+    'share_receipt': {
+      'bn': 'শেয়ার করুন',
+      'en': 'Share',
+    },
+    'send_receipt_pdf': {
+      'bn': 'PDF পাঠান',
+      'en': 'Send PDF',
+    },
+    'close': {
+      'bn': 'বন্ধ করুন',
+      'en': 'Close',
+    },
+    'receipt_share_text': {
+      'bn': 'জমার রসিদ — {shop}\nকাস্টমার: {name}\nজমা: {amount} ({method})\nতারিখ: {date}\nজমার পরের বাকি: {balance}',
+      'en': 'Payment receipt — {shop}\nCustomer: {name}\nPaid: {amount} ({method})\nDate: {date}\nBalance after payment: {balance}',
+    },
+    'receipt_pdf_subject': {
+      'bn': 'জমার রসিদ — {name}',
+      'en': 'Payment receipt — {name}',
+    },
+    'change_pin_title': {
+      'bn': 'পিন বদলান',
+      'en': 'Change PIN',
+    },
+    'old_pin': {
+      'bn': 'পুরনো পিন',
+      'en': 'Old PIN',
+    },
+    'new_pin': {
+      'bn': 'নতুন পিন',
+      'en': 'New PIN',
+    },
+    'new_pin_again': {
+      'bn': 'নতুন পিন আবার',
+      'en': 'New PIN again',
+    },
+    'pin_changed': {
+      'bn': 'পিন বদলে গেছে',
+      'en': 'PIN changed',
+    },
+    'profile_section': {
+      'bn': 'প্রোফাইল',
+      'en': 'Profile',
+    },
+    'shop_address': {
+      'bn': 'দোকানের ঠিকানা',
+      'en': 'Shop address',
+    },
+    'profile_saved': {
+      'bn': 'প্রোফাইল বদলে গেছে',
+      'en': 'Profile updated',
+    },
+    'call_tooltip': {
+      'bn': 'কল করুন',
+      'en': 'Call',
+    },
+    'phone_copied': {
+      'bn': 'নম্বর কপি হয়েছে',
+      'en': 'Number copied',
+    },
+    // v1.3.0 — দ্বিতীয় দফার ফিচার (আজকের হিসাব, পরিশোধ চিহ্ন, ফিল্টার, ঠিকানা, সাপ্তাহিক রিপোর্ট)।
+    'today_summary': {
+      'bn': 'আজকের হিসাব',
+      'en': 'Today',
+    },
+    'today_baki': {
+      'bn': 'আজকের বাকি',
+      'en': "Today's credit",
+    },
+    'today_joma': {
+      'bn': 'আজকের জমা',
+      'en': "Today's deposit",
+    },
+    'today_transactions': {
+      'bn': 'আজকের লেনদেন',
+      'en': "Today's transactions",
+    },
+    'paid_off': {
+      'bn': 'পরিশোধ সম্পন্ন',
+      'en': 'Paid off',
+    },
+    'new_customer_title': {
+      'bn': 'নতুন কাস্টমার',
+      'en': 'New customer',
+    },
+    'new_customer_body': {
+      'bn': '{name} আপনার দোকানে অ্যাকাউন্ট খুলেছে',
+      'en': '{name} joined your shop',
+    },
+    'filter_all': {
+      'bn': 'সবাই',
+      'en': 'All',
+    },
+    'filter_due': {
+      'bn': 'বাকি আছে',
+      'en': 'Has due',
+    },
+    'filter_paid': {
+      'bn': 'বাকি নেই',
+      'en': 'No due',
+    },
+    'address_label': {
+      'bn': 'ঠিকানা',
+      'en': 'Address',
+    },
+    'monthly': {
+      'bn': 'মাসিক',
+      'en': 'Monthly',
+    },
+    'weekly': {
+      'bn': 'সাপ্তাহিক',
+      'en': 'Weekly',
+    },
+    'share_summary_whatsapp': {
+      'bn': 'WhatsApp-এ সারাংশ পাঠান',
+      'en': 'Share summary on WhatsApp',
+    },
+    'summary_title_month': {
+      'bn': 'মাসের সারাংশ',
+      'en': 'Monthly summary',
+    },
+    'summary_title_week': {
+      'bn': 'সপ্তাহের সারাংশ',
+      'en': 'Weekly summary',
+    },
+    'no_transactions_week': {
+      'bn': 'এই সপ্তাহে কোনো লেনদেন নেই',
+      'en': 'No transactions this week',
+    },
+    'pdf_customer_address': {
+      'bn': 'গ্রাহকের ঠিকানা: {address}',
+      'en': 'Customer address: {address}',
+    },
   };
 }

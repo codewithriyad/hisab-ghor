@@ -70,6 +70,9 @@ class _HisabGhorAppState extends State<HisabGhorApp> {
     if (mounted) setState(() => _syncMsg = msg);
   }
 
+  /// প্রোফাইল বদলালে (Settings থেকে) AppBar-এর নাম সাথে সাথে বদলায়।
+  void _onProfileChanged(AppUser user) => setState(() => me = user);
+
   Future<void> _logout() async {
     await api.clearSession();
     setState(() {
@@ -160,7 +163,7 @@ class _HisabGhorAppState extends State<HisabGhorApp> {
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : me == null
               ? LoginScreen(api: api, onLoggedIn: _onLoggedIn)
-              : HomeScreen(api: api, me: me!, syncMsg: _syncMsg, onLogout: _logout, onSynced: (m) => setState(() => _syncMsg = m), darkMode: _dark, onDarkModeChanged: _setDark),
+              : HomeScreen(api: api, me: me!, syncMsg: _syncMsg, onLogout: _logout, onSynced: (m) => setState(() => _syncMsg = m), darkMode: _dark, onDarkModeChanged: _setDark, onProfileChanged: _onProfileChanged),
       ),
     );
   }
@@ -186,7 +189,7 @@ class OwnerWebNotice extends StatelessWidget {
               style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
           const SizedBox(height: 12),
           Text(Lang.t('owner_panel_body').replaceAll('{name}', me.name),
-              textAlign: TextAlign.center),
+              textAlign: TextAlign.center, style: const TextStyle(fontSize: 16)),
           const SizedBox(height: 16),
           Container(
             padding: const EdgeInsets.all(16),
@@ -199,12 +202,12 @@ class OwnerWebNotice extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Text(Lang.t('owner_panel_note'),
-              style: const TextStyle(color: Colors.grey)),
+              style: const TextStyle(color: Colors.grey, fontSize: 14)),
           const SizedBox(height: 24),
           FilledButton.icon(
             onPressed: onLogout,
             icon: const Icon(Icons.logout),
-            label: Text(Lang.t('logout_btn')),
+            label: Text(Lang.t('logout_btn'), style: const TextStyle(fontSize: 16)),
           ),
         ]),
       ),
@@ -220,7 +223,8 @@ class HomeScreen extends StatefulWidget {
   final ValueChanged<String> onSynced;
   final bool darkMode;
   final ValueChanged<bool> onDarkModeChanged;
-  const HomeScreen({super.key, required this.api, required this.me, required this.syncMsg, required this.onLogout, required this.onSynced, required this.darkMode, required this.onDarkModeChanged});
+  final ValueChanged<AppUser>? onProfileChanged;
+  const HomeScreen({super.key, required this.api, required this.me, required this.syncMsg, required this.onLogout, required this.onSynced, required this.darkMode, required this.onDarkModeChanged, this.onProfileChanged});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -259,7 +263,7 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(Lang.t('app_name')),
-          Text('${me.name} • ${me.roleBn}', style: const TextStyle(fontSize: 12)),
+          Text('${me.name} • ${me.roleBn}', style: const TextStyle(fontSize: 14)),
         ]),
         // মালিকের জন্য সিঙ্ক/সেটিংস নেই — তার কাজ শুধু ওয়েবসাইটে।
         actions: [
@@ -303,7 +307,7 @@ class _HomeScreenState extends State<HomeScreen> {
               tooltip: Lang.t('settings_backup'),
               onPressed: () => Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => SettingsScreen(api: api, me: me, darkMode: widget.darkMode, onDarkModeChanged: widget.onDarkModeChanged)),
+                MaterialPageRoute(builder: (_) => SettingsScreen(api: api, me: me, darkMode: widget.darkMode, onDarkModeChanged: widget.onDarkModeChanged, onProfileChanged: widget.onProfileChanged)),
               ),
             ),
           IconButton(iconSize: 30, icon: const Icon(Icons.logout), tooltip: Lang.t('logout'), onPressed: onLogout),
@@ -315,7 +319,7 @@ class _HomeScreenState extends State<HomeScreen> {
             width: double.infinity,
             color: Colors.amber.shade100,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Text(syncMsg, style: const TextStyle(fontSize: 12)),
+            child: Text(syncMsg, style: const TextStyle(fontSize: 14)),
           ),
         Expanded(child: body),
       ]),

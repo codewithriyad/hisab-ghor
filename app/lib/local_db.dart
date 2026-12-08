@@ -22,11 +22,11 @@ class LocalDb {
     final dir = await getDatabasesPath();
     _db = await openDatabase(
       p.join(dir, 'hisab_ghor.db'),
-      version: 2,
+      version: 4,
       onCreate: (db, _) async {
         await db.execute('''
           CREATE TABLE users(id TEXT PRIMARY KEY, name TEXT, phone TEXT,
-            role TEXT, shopkeeper_id TEXT, shop_name TEXT, pin_hash TEXT)''');
+            role TEXT, shopkeeper_id TEXT, shop_name TEXT, shop_address TEXT, address TEXT, pin_hash TEXT)''');
         await db.execute('''
           CREATE TABLE ledger(id TEXT PRIMARY KEY, customer_id TEXT,
             customer_name TEXT, type TEXT, amount REAL, date TEXT,
@@ -41,12 +41,20 @@ class LocalDb {
             note TEXT, category TEXT, date TEXT, created_at TEXT)''');
       },
       // v1 → v2: লেজারে জমার মাধ্যমের কলাম + খরচের খাতার টেবিল।
+      // v2 → v3: users টেবিলে দোকানের ঠিকানার কলাম।
+      // v3 → v4: users টেবিলে কাস্টমারের ঠিকানার কলাম।
       onUpgrade: (db, oldVersion, _) async {
         if (oldVersion < 2) {
           await db.execute('ALTER TABLE ledger ADD COLUMN payment_method TEXT');
           await db.execute('''
             CREATE TABLE IF NOT EXISTS expenses(id TEXT PRIMARY KEY, amount REAL,
               note TEXT, category TEXT, date TEXT, created_at TEXT)''');
+        }
+        if (oldVersion < 3) {
+          await db.execute('ALTER TABLE users ADD COLUMN shop_address TEXT');
+        }
+        if (oldVersion < 4) {
+          await db.execute('ALTER TABLE users ADD COLUMN address TEXT');
         }
       },
     );

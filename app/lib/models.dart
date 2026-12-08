@@ -8,6 +8,8 @@ class AppUser {
   final String role; // root | shopkeeper | customer
   final String? shopkeeperId; // কাস্টমারের ক্ষেত্রে: কোন দোকানদারের কাস্টমার
   final String? shopName;
+  final String? shopAddress; // দোকানের ঠিকানা (দোকানদার প্রোফাইল থেকে)
+  final String? address; // কাস্টমারের ঠিকানা (কাস্টমার প্রোফাইল থেকে)
 
   const AppUser({
     required this.id,
@@ -16,6 +18,8 @@ class AppUser {
     required this.role,
     this.shopkeeperId,
     this.shopName,
+    this.shopAddress,
+    this.address,
   });
 
   bool get isOwner => role == 'root';
@@ -36,6 +40,8 @@ class AppUser {
         role: '${j['role'] ?? 'customer'}',
         shopkeeperId: j['shopkeeper_id']?.toString(),
         shopName: j['shop_name']?.toString(),
+        shopAddress: j['shop_address']?.toString(),
+        address: j['address']?.toString(),
       );
 
   Map<String, dynamic> toJson() => {
@@ -45,6 +51,8 @@ class AppUser {
         'role': role,
         'shopkeeper_id': shopkeeperId,
         'shop_name': shopName,
+        'shop_address': shopAddress,
+        'address': address,
       };
 
   Map<String, dynamic> toDb() => toJson();
