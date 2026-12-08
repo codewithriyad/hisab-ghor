@@ -45,9 +45,17 @@ flutter:
   assets:
     - assets/fonts/HindSiliguri-Regular.ttf
     - assets/fonts/HindSiliguri-Bold.ttf
+    - assets/fonts/NotoSerifBengali-Regular.ttf
+    - assets/fonts/NotoSerifBengali-Bold.ttf
+    - assets/brand/verified-seal.png
   fonts:
     - family: Hind Siliguri
       fonts:
         - asset: assets/fonts/HindSiliguri-Regular.ttf
         - asset: assets/fonts/HindSiliguri-Bold.ttf
+          weight: 700
+    - family: Noto Serif Bengali
+      fonts:
+        - asset: assets/fonts/NotoSerifBengali-Regular.ttf
+        - asset: assets/fonts/NotoSerifBengali-Bold.ttf
           weight: 700
