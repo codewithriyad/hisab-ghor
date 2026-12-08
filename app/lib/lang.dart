@@ -1135,10 +1135,6 @@ class Lang {
       'bn': 'এই SMS-গুলো থেকে জমা পাওয়া গেছে — কোনটা এন্ট্রি করবেন?',
       'en': 'Deposits found in these SMS — which ones should be recorded?',
     },
-    'sms_unknown_sender': {
-      'bn': 'অচেনা নম্বর {phone}',
-      'en': 'Unknown number {phone}',
-    },
     'sms_confirm_joma': {
       'bn': 'জমা করুন',
       'en': 'Record deposit',
@@ -1158,6 +1154,14 @@ class Lang {
     'sms_perm_needed': {
       'bn': 'এই সুবিধার জন্য SMS-এর অনুমতি দিতে হবে',
       'en': 'SMS permission is needed for this feature',
+    },
+    'sms_ref_match': {
+      'bn': "রেফারেন্সে '{ref}' নাম পাওয়া গেছে। {name} — এই কাস্টমারের জমা করব?",
+      'en': "Found name '{ref}' in the reference — record a deposit for {name}?",
+    },
+    'sms_multi_match': {
+      'bn': 'একাধিক কাস্টমার মিলেছে — কে পাঠিয়েছে বেছে নিন',
+      'en': 'Multiple customers matched — choose who sent it',
     },
     'auto_remind_title': {
       'bn': 'অটো রিমাইন্ডার',

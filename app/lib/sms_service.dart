@@ -68,11 +68,21 @@ class SmsService {
   }
 }
 
-/// SMS থেকে ধরা একটা জমা — মিললে কাস্টমার, না মিললে অচেনা।
+/// SMS থেকে ধরা একটা জমা — শুধু মিলেছে এমন পেমেন্টই থাকে।
+/// customer একা মিললে সেটাই; Ref-এ একাধিক মিললে candidates-এ সবাই
+/// (দোকানদার বাছবে)। কোনো মিল না থাকলে এই অবজেক্টই বানানো হয় না —
+/// অচেনা পেমেন্ট সম্পূর্ণ উপেক্ষা করা হয়।
 class DetectedPayment {
   final SmsPayment payment;
-  final AppUser? customer; // null = অচেনা নম্বর
-  const DetectedPayment({required this.payment, this.customer});
+  final AppUser? customer; // একক মিল (নম্বর বা Ref)
+  final List<AppUser> candidates; // Ref-এ একাধিক মিল হলে বাছাইয়ের তালিকা
+  final String matchSource; // 'phone' | 'ref'
+  const DetectedPayment({
+    required this.payment,
+    this.customer,
+    this.candidates = const [],
+    this.matchSource = '',
+  });
 }
 
 /// গত ২৪ ঘণ্টার SMS স্ক্যান করে bKash/Nagad-এর জমা বের করো।
@@ -94,7 +104,76 @@ class SmsPayments {
         _processedKey, list.length > 200 ? list.sublist(list.length - 200) : list);
   }
 
-  /// স্ক্যান করে নতুন জমাগুলো ফেরাও (মিলেছে + অচেনা — দুটোই)।
+  /// নাম স্বাভাবিক করা: ছোট হাত + বাড়তি ফাঁকা একটা করে
+  /// (বাংলা/ইংরেজি দুটোতেই চলে)।
+  static String _normName(String s) =>
+      s.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  /// নামের সাধারণ শব্দ — প্রথম নাম হিসেবে গোনা যাবে না
+  /// (যেমন "মোঃ রহিম"-এর "মোঃ")।
+  static const _genericNameWords = {
+    'mohammad', 'mohammed', 'mohd', 'মোহাম্মদ', 'মোহাম্মাদ', 'মোঃ', 'মো', 'জনাব',
+  };
+
+  /// নামের চেনা যায় এমন শব্দ: ৩ অক্ষরের কম নয়, সাধারণ শব্দ নয়।
+  static List<String> _distinctiveWords(String name) => _normName(name)
+      .split(' ')
+      .where((w) => w.length >= 3 && !_genericNameWords.contains(w))
+      .toList();
+
+  /// Ref-এর লেখা দিয়ে কাস্টমার মেলাও।
+  /// ১. পুরো নাম হুবহু মিললে শুধু সেই কাস্টমার। ২. না মিললে Ref-এ নামের
+  /// কোনো চেনা শব্দ (যেমন প্রথম নাম — "সাকিব" → "সাকিব আল হাসান")
+  /// থাকলে মিল ধরা হয়। নাম যে ভাষায় সেভ করা, সেই ভাষাতেই মেলে
+  /// (বাংলা Ref বাংলা নামে, ইংরেজি Ref ইংরেজি নামে)। একাধিক মিললে
+  /// সবাইকে ফেরায় — দোকানদার বাছবে।
+  static List<AppUser> matchCustomersByRef(
+      String? ref, List<AppUser> customers) {
+    if (ref == null) return [];
+    final refNorm = _normName(ref);
+    if (refNorm.isEmpty) return [];
+    final exact =
+        customers.where((c) => _normName(c.name) == refNorm).toList();
+    if (exact.isNotEmpty) return exact;
+    final refWords = refNorm.split(' ').toSet();
+    return customers.where((c) {
+      if (_normName(c.name).isEmpty) return false;
+      return _distinctiveWords(c.name).any(refWords.contains);
+    }).toList();
+  }
+
+  /// একটা পার্স করা পেমেন্টকে কাস্টমারের সাথে মেলাও।
+  /// ১. নম্বর মিললে সেই কাস্টমার (সবচেয়ে নির্ভরযোগ্য)।
+  /// ২. নম্বর না মিললে Ref-এর নাম দিয়ে। কিছুই না মিললে null —
+  /// অচেনা পেমেন্ট সম্পূর্ণ উপেক্ষা করা হয়।
+  static DetectedPayment? matchPayment(
+      SmsPayment parsed, List<AppUser> customers) {
+    final byPhone = <String, AppUser>{};
+    for (final c in customers) {
+      final n = SmsPayment.normalizePhone(c.phone);
+      if (n != null) byPhone[n] = c;
+    }
+    final byPhoneMatch = byPhone[parsed.senderPhone];
+    if (byPhoneMatch != null) {
+      return DetectedPayment(
+          payment: parsed, customer: byPhoneMatch, matchSource: 'phone');
+    }
+    final refMatches = matchCustomersByRef(parsed.reference, customers);
+    if (refMatches.length == 1) {
+      return DetectedPayment(
+          payment: parsed, customer: refMatches.first, matchSource: 'ref');
+    }
+    if (refMatches.length > 1) {
+      return DetectedPayment(
+          payment: parsed, candidates: refMatches, matchSource: 'ref');
+    }
+    return null;
+  }
+
+  /// স্ক্যান করে নতুন জমাগুলো ফেরাও — শুধু মিলেছে এমন (নম্বর বা Ref-এর
+  /// নামে)। নম্বর+নাম কিছুই না মিললে পেমেন্ট সম্পূর্ণ উপেক্ষা করা হয়:
+  /// ডায়ালগে আসে না, কোনো রেকর্ড নয়, প্রসেসড হিসেবেও চিহ্নিত হয় না
+  /// (পরে কাস্টমার যোগ হলে তখন মিলতে পারবে)।
   static Future<List<DetectedPayment>> scan(ApiClient api, AppUser me) async {
     if (!me.isShopkeeper || !await SmsService.hasPermission()) return [];
     final since = DateTime.now().subtract(const Duration(hours: 24));
@@ -105,11 +184,6 @@ class SmsPayments {
       customers = await api.listCustomers();
     } catch (_) {
       customers = await LocalDb.customersFor(me);
-    }
-    final byPhone = <String, AppUser>{};
-    for (final c in customers) {
-      final n = SmsPayment.normalizePhone(c.phone);
-      if (n != null) byPhone[n] = c;
     }
     final out = <DetectedPayment>[];
     for (final m in raw) {
@@ -122,16 +196,18 @@ class SmsPayments {
         smsId: id,
       );
       if (parsed == null) continue;
-      out.add(DetectedPayment(
-          payment: parsed, customer: byPhone[parsed.senderPhone]));
+      final matched = matchPayment(parsed, customers);
+      if (matched != null) out.add(matched);
     }
     return out;
   }
 
   /// ধরা জমাগুলো একবারে দেখিয়ে এক চাপে এন্ট্রি করাও।
-  /// মিলেছে এমন প্রত্যেক সারিতে "জমা করুন" বোতাম; অচেনা নম্বর
-  /// শুধু তথ্য হিসেবে দেখায় (এন্ট্রি হয় না)। বন্ধ করলেও SMS-গুলো
-  /// প্রসেসড হিসেবে চিহ্নিত হয় — একই SMS আর দেখাবে না।
+  /// শুধু মিলেছে এমন পেমেন্টই দেখায় — নম্বর মিলেছে, বা Ref-এর নাম
+  /// মিলেছে। Ref-এ একাধিক কাস্টমার মিললে কে পাঠিয়েছে দোকানদার
+  /// বেছে নেয়। নম্বর+নাম কিছুই না মিললে পেমেন্ট এখানে আসেই না।
+  /// বন্ধ করলেও দেখানো SMS-গুলো প্রসেসড হিসেবে চিহ্নিত হয় —
+  /// একই SMS আর দেখাবে না।
   static Future<void> maybeShow(
       BuildContext context, ApiClient api, AppUser me) async {
     final p = await SharedPreferences.getInstance();
@@ -142,78 +218,94 @@ class SmsPayments {
     final remaining = List<DetectedPayment>.from(found);
     await showDialog(
       context: context,
-      builder: (c) => StatefulBuilder(builder: (c, setS) => AlertDialog(
-            title: Text(Lang.t('sms_detect_title'),
-                style:
-                    const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-            content: SingleChildScrollView(
-              child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(Lang.t('sms_detect_body'),
-                        style: const TextStyle(fontSize: 15)),
-                    const SizedBox(height: 12),
-                    for (final d in remaining) ...[
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: CircleAvatar(
-                          backgroundColor: d.customer == null
-                              ? Colors.grey.shade200
-                              : Colors.green.shade100,
-                          child: Icon(
-                              d.customer == null
-                                  ? Icons.person_off
-                                  : Icons.payments,
-                              color: d.customer == null
-                                  ? Colors.grey
-                                  : Colors.green),
-                        ),
-                        title: Text(
-                            d.customer == null
-                                ? Lang.t('sms_unknown_sender').replaceAll(
-                                    '{phone}', bn(d.payment.senderPhone))
-                                : d.customer!.name,
-                            style: const TextStyle(
-                                fontSize: 17, fontWeight: FontWeight.w600)),
-                        subtitle: Text(
-                            '${taka(d.payment.amount)} • ${d.payment.method == 'bkash' ? Lang.t('pay_bkash') : Lang.t('pay_nagad')}',
-                            style: const TextStyle(fontSize: 15)),
-                        trailing: d.customer == null
-                            ? null
-                            : FilledButton(
-                                onPressed: () async {
-                                  final ok = await _confirmPayment(
-                                      api, me, d);
-                                  if (ok && c.mounted) {
-                                    setS(() => remaining.remove(d));
-                                    ScaffoldMessenger.of(c).showSnackBar(
-                                        SnackBar(
-                                            content: Text(Lang.t(
-                                                    'sms_payment_saved')
-                                                .replaceAll(
-                                                    '{name}', d.customer!.name))));
-                                  }
-                                },
-                                child: Text(Lang.t('sms_confirm_joma'),
-                                    style: const TextStyle(fontSize: 15)),
-                              ),
-                      ),
-                      const Divider(height: 8),
-                    ],
-                    if (remaining.isEmpty)
-                      Text(Lang.t('sms_all_done'),
+      builder: (c) => StatefulBuilder(builder: (c, setS) {
+            Future<void> confirmFor(AppUser customer, DetectedPayment d) async {
+              final ok = await _confirmPayment(api, me, d.payment, customer);
+              if (ok && c.mounted) {
+                setS(() => remaining.remove(d));
+                ScaffoldMessenger.of(c).showSnackBar(SnackBar(
+                    content: Text(Lang.t('sms_payment_saved')
+                        .replaceAll('{name}', customer.name))));
+              }
+            }
+
+            String methodLabel(String method) => method == 'bkash'
+                ? Lang.t('pay_bkash')
+                : Lang.t('pay_nagad');
+
+            Widget payTile(AppUser customer, DetectedPayment d,
+                {bool showRef = false}) {
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: CircleAvatar(
+                  backgroundColor: Colors.green.shade100,
+                  child: const Icon(Icons.payments, color: Colors.green),
+                ),
+                title: Text(customer.name,
+                    style: const TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.w600)),
+                subtitle: Text(
+                    showRef
+                        ? "${Lang.t('sms_ref_match').replaceAll('{ref}', d.payment.reference ?? '').replaceAll('{name}', customer.name)}\n${taka(d.payment.amount)} • ${methodLabel(d.payment.method)}"
+                        : '${taka(d.payment.amount)} • ${methodLabel(d.payment.method)}',
+                    style: const TextStyle(fontSize: 15)),
+                isThreeLine: showRef,
+                trailing: FilledButton(
+                  onPressed: () => confirmFor(customer, d),
+                  child: Text(Lang.t('sms_confirm_joma'),
+                      style: const TextStyle(fontSize: 15)),
+                ),
+              );
+            }
+
+            return AlertDialog(
+              title: Text(Lang.t('sms_detect_title'),
+                  style: const TextStyle(
+                      fontSize: 20, fontWeight: FontWeight.bold)),
+              content: SingleChildScrollView(
+                child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(Lang.t('sms_detect_body'),
                           style: const TextStyle(fontSize: 15)),
-                  ]),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(c),
-                child: Text(Lang.t('close'),
-                    style: const TextStyle(fontSize: 16)),
+                      const SizedBox(height: 12),
+                      for (final d in remaining) ...[
+                        if (d.customer != null) ...[
+                          payTile(d.customer!, d,
+                              showRef: d.matchSource == 'ref'),
+                          const Divider(height: 8),
+                        ] else ...[
+                          // Ref-এ একাধিক মিল — কে পাঠিয়েছে দোকানদার বাছবে।
+                          Padding(
+                            padding:
+                                const EdgeInsets.only(top: 4, bottom: 2),
+                            child: Text(
+                                "${Lang.t('sms_multi_match')} — Ref: '${d.payment.reference}' (${taka(d.payment.amount)} • ${methodLabel(d.payment.method)})",
+                                style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600)),
+                          ),
+                          for (final cand in d.candidates) ...[
+                            payTile(cand, d),
+                            const Divider(height: 8),
+                          ],
+                        ],
+                      ],
+                      if (remaining.isEmpty)
+                        Text(Lang.t('sms_all_done'),
+                            style: const TextStyle(fontSize: 15)),
+                    ]),
               ),
-            ],
-          )),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(c),
+                  child: Text(Lang.t('close'),
+                      style: const TextStyle(fontSize: 16)),
+                ),
+              ],
+            );
+          }),
     );
     // ডায়ালগ বন্ধ হলে দেখানো সব SMS প্রসেসড — আর দেখাবে না।
     for (final d in found) {
@@ -222,37 +314,38 @@ class SmsPayments {
   }
 
   /// একটা ধরা জমা এন্ট্রি করো — অনলাইনে সার্ভারে, অফলাইনে লোকাল+কিউ।
-  static Future<bool> _confirmPayment(
-      ApiClient api, AppUser me, DetectedPayment d) async {
+  static Future<bool> _confirmPayment(ApiClient api, AppUser me,
+      SmsPayment payment, AppUser customer) async {
     final body = {
-      'customer_id': d.customer!.id,
+      'customer_id': customer.id,
       'type': 'joma',
-      'amount': d.payment.amount,
+      'amount': payment.amount,
       'date': isoDate(DateTime.now()),
       'note': Lang.t('sms_auto_note'),
-      'payment_method': d.payment.method,
+      'payment_method': payment.method,
     };
     try {
       final created = await api.createLedger(body);
       await LocalDb.insertLedgerLocal(created);
-      await markProcessed(d.payment.smsId);
+      await markProcessed(payment.smsId);
       return true;
     } catch (_) {
       final localId = 'local-${DateTime.now().millisecondsSinceEpoch}';
       await LocalDb.insertLedgerLocal(LedgerEntry(
         id: localId,
-        customerId: d.customer!.id,
-        customerName: d.customer!.name,
+        customerId: customer.id,
+        customerName: customer.name,
         type: 'joma',
-        amount: d.payment.amount,
+        amount: payment.amount,
         date: isoDate(DateTime.now()),
         note: Lang.t('sms_auto_note'),
         createdBy: me.id,
         pendingSync: true,
-        paymentMethod: d.payment.method,
+        paymentMethod: payment.method,
       ));
-      await LocalDb.enqueue('ledger.create', {...body, 'local_id': localId, 'id': localId});
-      await markProcessed(d.payment.smsId);
+      await LocalDb.enqueue(
+          'ledger.create', {...body, 'local_id': localId, 'id': localId});
+      await markProcessed(payment.smsId);
       return true;
     }
   }
