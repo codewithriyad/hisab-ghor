@@ -350,8 +350,8 @@ app.get('/api/version', async (req, res) => {
 // ---------- সেটিংস (মালিকের দেওয়া) ----------
 // Google OAuth Client ID একবার মালিক প্যানেলে দিলে সব অ্যাপ সেখান
 // থেকে নেয় — প্রত্যেকে নিজের ফোনের জিমেইল বেছে ব্যাকআপ চালু করে।
-// Client ID গোপন কিছু নয় (অ্যাপে এমবেড থাকে), তাই GET পাবলিক।
-app.get('/api/config', async (req, res) => {
+// GET-এ লগইন লাগে — টোকেন ছাড়া বাইরে থেকে curl করে ID দেখা যায় না।
+app.get('/api/config', auth, async (req, res) => {
   const r = await pool.query(`SELECT value FROM settings WHERE key = 'google_client_id'`);
   res.json({ google_client_id: r.rows[0]?.value || null });
 });
