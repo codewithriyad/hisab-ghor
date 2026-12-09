@@ -296,9 +296,14 @@ class _HomeScreenState extends State<HomeScreen> {
   Map<String, String>? _forceUpdate;
   // মালিকের ঘোষণা — হোমের উপরে বন্ধ করা যায় এমন ব্যানার।
   Map<String, dynamic>? _announcement;
-  // নিচের ট্যাব — দোকানদার: 0 হোম / 1 গ্রাহক / 2 সেটিংস;
-  // কাস্টমার: 0 হোম / 1 সেটিংস।
+  // নিচের ভাসমান বার — দোকানদার: হোম/গ্রাহক/খুঁজুন/রিপোর্ট/আরও
+  // (সেটিংস "আরও" প্যানেল থেকে, _tab 2); কর্মচারী: হোম/খুঁজুন/আরও
+  // (সেটিংস _tab 1); কাস্টমার: হোম/রিপোর্ট/সেটিংস (_tab 1)।
   int _tab = 0;
+  // সিঙ্ক চলছে কিনা (বোতামে ঘূর্ণন দেখায়) + সিঙ্ক শেষে হোম
+  // হালনাগাদের টিক।
+  bool _syncing = false;
+  int _refreshTick = 0;
 
   @override
   void initState() {
@@ -326,6 +331,160 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _onUpdate() {
     if (mounted) setState(() => _forceUpdate = UpdateService.instance.update.value);
+  }
+
+  /// উপরের সিঙ্ক বোতাম — চলার সময় ঘূর্ণন, শেষে বাংলায় ফল +
+  /// হোমের হিসাব/তালিকা নতুন ডাটায় হালনাগাদ।
+  Future<void> _doSync() async {
+    if (_syncing) return;
+    setState(() => _syncing = true);
+    final m = await SyncService(widget.api).sync(widget.me);
+    if (!mounted) return;
+    setState(() {
+      _syncing = false;
+      _refreshTick++;
+    });
+    widget.onSynced(m);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(m)));
+  }
+
+  /// "আরও" প্যানেল — বড় বড় বোতামে বাকি অপশন।
+  /// দোকানদার: খরচের খাতা + সেটিংস; কর্মচারী: শুধু সেটিংস
+  /// (খরচের খাতা তার জন্য আগেও ছিল না)।
+  void _showMore() {
+    final me = widget.me;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (me.isShopkeeper)
+              _moreButton(
+                icon: Icons.receipt_long,
+                label: Lang.t('expense_book'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) =>
+                            ExpenseScreen(api: widget.api, me: me)),
+                  );
+                },
+              ),
+            if (me.isShopkeeper) const SizedBox(height: 12),
+            _moreButton(
+              icon: Icons.settings,
+              label: Lang.t('tab_settings'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                setState(() => _tab = me.isShopkeeper ? 2 : 1);
+              },
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _moreButton(
+      {required IconData icon,
+      required String label,
+      required VoidCallback onTap}) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Material(
+      color: dark ? const Color(0xFF1B2A25) : const Color(0xFFFFFDF7),
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: const Color(0xFF12211D),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Icon(icon, color: const Color(0xFFF7F3EA), size: 28),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 19, fontWeight: FontWeight.bold)),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  /// নিচের ভাসমান গোল বার — গাঢ় সবুজ, সিলেক্ট করা সোনালি।
+  Widget _floatingBar(List<({IconData icon, String label, bool selected, VoidCallback onTap})> items) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        child: Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFF12211D),
+            borderRadius: BorderRadius.circular(32),
+            border: Border.all(color: const Color(0xFFC9A227), width: 0.6),
+            boxShadow: const [
+              BoxShadow(
+                  color: Colors.black38, blurRadius: 16, offset: Offset(0, 6)),
+            ],
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          child: Row(
+            children: [
+              for (final item in items)
+                Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(24),
+                    onTap: item.onTap,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(item.icon,
+                            size: 26,
+                            color: item.selected
+                                ? const Color(0xFFC9A227)
+                                : const Color(0xFFF7F3EA)),
+                        const SizedBox(height: 2),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(item.label,
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: item.selected
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                                color: item.selected
+                                    ? const Color(0xFFC9A227)
+                                    : const Color(0xFFF7F3EA),
+                              )),
+                        ),
+                      ]),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   /// সবচেয়ে নতুন ঘোষণাটা ব্যানারে দেখাও — বন্ধ করা থাকলে দেখাবে না।
@@ -357,7 +516,6 @@ class _HomeScreenState extends State<HomeScreen> {
     final api = widget.api;
     final syncMsg = widget.syncMsg;
     final onLogout = widget.onLogout;
-    final onSynced = widget.onSynced;
     // প্যানেল অ্যাপে নেই — ওয়েবসাইটে (hisabghor.swaptechbd.com)।
     // নিচের ট্যাব: দোকানদার হোম/গ্রাহক/সেটিংস, কাস্টমার হোম/সেটিংস।
     final settingsTab = SettingsScreen(api: api, me: me, darkMode: widget.darkMode, onDarkModeChanged: widget.onDarkModeChanged, onProfileChanged: widget.onProfileChanged);
@@ -369,15 +527,15 @@ class _HomeScreenState extends State<HomeScreen> {
             : me.isShopkeeper
                 ? _tab == 2
                     ? settingsTab
-                    : ShopkeeperHome(api: api, me: me, tab: _tab)
+                    : ShopkeeperHome(api: api, me: me, tab: _tab, refreshTick: _refreshTick)
                 : me.isEmployee
                     // কর্মচারী: শুধু নিজের দোকানের গ্রাহক তালিকা + সেটিংস।
                     ? _tab == 1
                         ? settingsTab
-                        : ShopkeeperHome(api: api, me: me, tab: 0)
+                        : ShopkeeperHome(api: api, me: me, tab: 0, refreshTick: _refreshTick)
                     : _tab == 1
                         ? settingsTab
-                        : CustomerHome(api: api, me: me);
+                        : CustomerHome(api: api, me: me, refreshTick: _refreshTick);
     return Scaffold(
       appBar: AppBar(
         // গাঢ় সবুজ হেডার — সোনালি "হিসাব ঘর" + দোকানের নাম/নিজের নাম।
@@ -395,91 +553,122 @@ class _HomeScreenState extends State<HomeScreen> {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 14)),
         ]),
-        // মালিকের জন্য সিঙ্ক/সেটিংস নেই — তার কাজ শুধু ওয়েবসাইটে।
-        // দিনের হিসাব হোমের ৩ বোতামের সারিতে, সেটিংস নিচের ট্যাবে —
-        // AppBar-এ তাই আর নেই।
+        // উপরে শুধু সিঙ্ক আর লগআউট (ব্যবহারকারীর নির্দেশ) —
+        // খোঁজা/রিপোর্ট নিচের ভাসমান বারে, খরচের খাতা "আরও"
+        // প্যানেলে, সেটিংসও প্যানেল/বারে। মালিকের জন্য সিঙ্ক নেই।
         actions: [
-          // সব কাস্টমারের এন্ট্রি একসাথে খোঁজা — দোকানদার/কর্মচারী।
-          if (me.isShopkeeper || me.isEmployee)
-            IconButton(
-              iconSize: 30,
-              icon: const Icon(Icons.search),
-              tooltip: Lang.t('entry_search_title'),
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                    builder: (_) => EntrySearchScreen(api: api, me: me)),
-              ),
-            ),
-          // রিপোর্ট কর্মচারী দেখবে না।
-          if (!me.isOwner && !me.isEmployee)
-            IconButton(
-              iconSize: 30,
-              icon: const Icon(Icons.bar_chart),
-              tooltip: Lang.t('monthly_report'),
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => ReportScreen(api: api, me: me)),
-              ),
-            ),
-          if (me.isShopkeeper)
-            IconButton(
-              iconSize: 30,
-              icon: const Icon(Icons.receipt_long),
-              tooltip: Lang.t('expense_book'),
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => ExpenseScreen(api: api, me: me)),
-              ),
-            ),
           if (!me.isOwner)
             IconButton(
               iconSize: 30,
-              icon: const Icon(Icons.sync),
-              tooltip: Lang.t('tooltip_sync'),
-              onPressed: () async {
-                final m = await SyncService(api).sync(me);
-                onSynced(m);
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
-                }
-              },
+              icon: _syncing
+                  ? const SizedBox(
+                      width: 26,
+                      height: 26,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 3, color: Color(0xFFC9A227)),
+                    )
+                  : const Icon(Icons.sync),
+              tooltip: _syncing ? Lang.t('syncing') : Lang.t('tooltip_sync'),
+              onPressed: _syncing ? null : _doSync,
             ),
           IconButton(iconSize: 30, icon: const Icon(Icons.logout), tooltip: Lang.t('logout'), onPressed: onLogout),
         ],
       ),
-      // নিচের ট্যাব — নামসহ (সক্রিয় ট্যাব থিমের মূল রঙে)।
+      // নিচের ভাসমান গোল বার — নামসহ, সিলেক্ট করা সোনালি।
       bottomNavigationBar: (_forceUpdate != null || me.isOwner)
           ? null
-          : BottomNavigationBar(
-              currentIndex: _tab,
-              onTap: (i) => setState(() => _tab = i),
-              type: BottomNavigationBarType.fixed,
-              selectedItemColor: Theme.of(context).colorScheme.primary,
-              showUnselectedLabels: true,
-              selectedFontSize: 14,
-              unselectedFontSize: 13,
-              items: me.isShopkeeper
+          : _floatingBar(me.isShopkeeper
+              ? [
+                  (
+                    icon: Icons.home,
+                    label: Lang.t('tab_home'),
+                    selected: _tab == 0,
+                    onTap: () => setState(() => _tab = 0),
+                  ),
+                  (
+                    icon: Icons.people,
+                    label: Lang.t('tab_customers'),
+                    selected: _tab == 1,
+                    onTap: () => setState(() => _tab = 1),
+                  ),
+                  (
+                    icon: Icons.search,
+                    label: Lang.t('tab_search'),
+                    selected: false,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => EntrySearchScreen(api: api, me: me)),
+                    ),
+                  ),
+                  (
+                    icon: Icons.bar_chart,
+                    label: Lang.t('tab_report'),
+                    selected: false,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => ReportScreen(api: api, me: me)),
+                    ),
+                  ),
+                  (
+                    icon: Icons.more_horiz,
+                    label: Lang.t('tab_more'),
+                    selected: _tab == 2,
+                    onTap: _showMore,
+                  ),
+                ]
+              : me.isEmployee
                   ? [
-                      BottomNavigationBarItem(
-                          icon: const Icon(Icons.home),
-                          label: Lang.t('tab_home')),
-                      BottomNavigationBarItem(
-                          icon: const Icon(Icons.people),
-                          label: Lang.t('tab_customers')),
-                      BottomNavigationBarItem(
-                          icon: const Icon(Icons.settings),
-                          label: Lang.t('tab_settings')),
+                      (
+                        icon: Icons.home,
+                        label: Lang.t('tab_home'),
+                        selected: _tab == 0,
+                        onTap: () => setState(() => _tab = 0),
+                      ),
+                      (
+                        icon: Icons.search,
+                        label: Lang.t('tab_search'),
+                        selected: false,
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) =>
+                                  EntrySearchScreen(api: api, me: me)),
+                        ),
+                      ),
+                      (
+                        icon: Icons.more_horiz,
+                        label: Lang.t('tab_more'),
+                        selected: _tab == 1,
+                        onTap: _showMore,
+                      ),
                     ]
                   : [
-                      BottomNavigationBarItem(
-                          icon: const Icon(Icons.home),
-                          label: Lang.t('tab_home')),
-                      BottomNavigationBarItem(
-                          icon: const Icon(Icons.settings),
-                          label: Lang.t('tab_settings')),
-                    ],
-            ),
+                      (
+                        icon: Icons.home,
+                        label: Lang.t('tab_home'),
+                        selected: _tab == 0,
+                        onTap: () => setState(() => _tab = 0),
+                      ),
+                      // কাস্টমারের রিপোর্ট আগে উপরে ছিল — বাদ না দিয়ে বারে।
+                      (
+                        icon: Icons.bar_chart,
+                        label: Lang.t('tab_report'),
+                        selected: false,
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => ReportScreen(api: api, me: me)),
+                        ),
+                      ),
+                      (
+                        icon: Icons.settings,
+                        label: Lang.t('tab_settings'),
+                        selected: _tab == 1,
+                        onTap: () => setState(() => _tab = 1),
+                      ),
+                    ]),
       body: Column(children: [
         if (syncMsg.isNotEmpty)
           Container(

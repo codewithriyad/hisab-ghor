@@ -690,7 +690,9 @@ class LedgerView extends StatefulWidget {
   /// true = কাস্টমারের নিজের হোমের হিরো (বড় বাকি + ছবি);
   /// false = ৩টা সামারি কার্ড (বিস্তারি পেজ)।
   final bool hero;
-  const LedgerView({super.key, required this.api, required this.me, required this.customer, this.hero = false});
+  /// সিঙ্কের পর বদলালে হিসাব আবার লোড হয় (কাস্টমার হোমে)।
+  final int refreshTick;
+  const LedgerView({super.key, required this.api, required this.me, required this.customer, this.hero = false, this.refreshTick = 0});
   @override
   State<LedgerView> createState() => _LedgerViewState();
 }
@@ -721,6 +723,16 @@ class _LedgerViewState extends State<LedgerView> {
     if (widget.me.isCustomer) {
       _loadShop();
       _loadRequests();
+    }
+  }
+
+  @override
+  void didUpdateWidget(LedgerView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // সিঙ্ক শেষ হলে নতুন হিসাব দেখাও।
+    if (oldWidget.refreshTick != widget.refreshTick) {
+      _load();
+      if (widget.me.isCustomer) _loadRequests();
     }
   }
 
@@ -1196,12 +1208,13 @@ class _LedgerViewState extends State<LedgerView> {
 class CustomerHome extends StatelessWidget {
   final ApiClient api;
   final AppUser me;
-  const CustomerHome({super.key, required this.api, required this.me});
+  final int refreshTick;
+  const CustomerHome({super.key, required this.api, required this.me, this.refreshTick = 0});
   @override
   Widget build(BuildContext context) {
     // যোগ করার বোতাম LedgerView-এর ভিতরেই আছে (সংরক্ষণের পর সাথে সাথে রিফ্রেশ হয়)।
     // হিরোসহ — নিজের বাকি বড় করে উপরে দেখায়।
-    return LedgerView(api: api, me: me, customer: me, hero: true);
+    return LedgerView(api: api, me: me, customer: me, hero: true, refreshTick: refreshTick);
   }
 }
 
@@ -1531,7 +1544,9 @@ class ShopkeeperHome extends StatefulWidget {
   final AppUser me;
   /// 0 = হোম (হিরোসহ), 1 = গ্রাহক ট্যাব (হিরো ছাড়া)।
   final int tab;
-  const ShopkeeperHome({super.key, required this.api, required this.me, this.tab = 0});
+  /// সিঙ্কের পর বদলালে তালিকা/হিসাব আবার লোড হয়।
+  final int refreshTick;
+  const ShopkeeperHome({super.key, required this.api, required this.me, this.tab = 0, this.refreshTick = 0});
   @override
   State<ShopkeeperHome> createState() => _ShopkeeperHomeState();
 }
@@ -1584,6 +1599,13 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
       if (!mounted) return;
       await AutoRemind.maybePrompt(context, widget.api, widget.me);
     });
+  }
+
+  @override
+  void didUpdateWidget(ShopkeeperHome oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // সিঙ্ক শেষ হলে নতুন ডাটায় তালিকা/হিসাব হালনাগাদ করো।
+    if (oldWidget.refreshTick != widget.refreshTick) _load();
   }
 
   Future<void> _load() async {

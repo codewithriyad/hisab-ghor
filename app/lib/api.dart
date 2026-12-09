@@ -534,10 +534,12 @@ class SyncService {
   SyncService(this.api);
 
   Future<String> sync(AppUser me) async {
-    // 1) কিউ পাঠাও
+    // 1) কিউ পাঠাও — অফলাইনে জমা এন্ট্রি সার্ভারে যাবে।
     final queue = await LocalDb.pendingQueue();
+    var remaining = 0;
     for (final row in queue) {
       final payload = jsonDecode(row['payload'] as String) as Map<String, dynamic>;
+      final entryId = payload['id'] as String? ?? '';
       try {
         switch (row['op']) {
           case 'ledger.create':
@@ -546,15 +548,30 @@ class SyncService {
             await LocalDb.insertLedgerLocal(created);
             break;
           case 'ledger.delete':
-            await api.deleteLedger(payload['id'] as String);
+            // অফলাইনে বানানো এন্ট্রি (সার্ভারে কখনো যায়নি) মুছলে
+            // সার্ভারে মোছার কিছু নেই — কিউ থেকে সরালেই হলো,
+            // নাহলে চিরকাল আটকে থাকত।
+            if (!entryId.startsWith('local-')) {
+              await api.deleteLedger(entryId);
+            }
             break;
           case 'ledger.update':
-            await api.updateLedger(payload['id'] as String, payload);
+            // অফলাইনে বানানো এন্ট্রির এডিট — সার্ভারে নেই বলে
+            // নতুন এন্ট্রি হিসেবে পাঠাও।
+            if (entryId.startsWith('local-')) {
+              final created = await api.createLedger(payload);
+              await LocalDb.deleteLedgerLocal(entryId);
+              await LocalDb.insertLedgerLocal(created);
+            } else {
+              await api.updateLedger(entryId, payload);
+            }
             break;
         }
         await LocalDb.dequeue(row['id'] as int);
       } catch (_) {
-        // সার্ভারে নেই/অধিকার নেই — কিউয়ে রেখে পরে আবার চেষ্টা হবে।
+        // ইন্টারনেট নেই/সার্ভারে নেই/অধিকার নেই — কিউয়ে রেখে
+        // পরে আবার চেষ্টা হবে; সংখ্যাটা ব্যবহারকারীকে জানানো হয়।
+        remaining++;
       }
     }
     // 2) সার্ভার থেকে টানো (সার্ভার জেতে)
@@ -577,6 +594,11 @@ class SyncService {
       await LocalDb.saveUsers(users);
       final entries = await api.listLedger();
       await LocalDb.replaceLedger(entries, shopId: shopId);
+      // কিছু এন্ট্রি পাঠানো না গেলে সেটা লুকানো হবে না।
+      if (remaining > 0) {
+        return Lang.t('sync_done_pending')
+            .replaceAll('{count}', '$remaining');
+      }
       return Lang.t('sync_done');
     } catch (e) {
       return Lang.t('sync_offline');

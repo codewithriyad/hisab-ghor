@@ -1103,8 +1103,16 @@ class Lang {
       'en': 'Sync complete',
     },
     'sync_offline': {
-      'bn': 'অফলাইন — লোকাল ক্যাশ দেখানো হচ্ছে',
-      'en': 'Offline — showing local cache',
+      'bn': 'ইন্টারনেট নেই — পরে আবার চেষ্টা করুন',
+      'en': 'No internet — please try again later',
+    },
+    'sync_done_pending': {
+      'bn': 'সিঙ্ক সম্পন্ন — তবে {count}টি এন্ট্রি এখনো পাঠানো যায়নি, পরে আবার সিঙ্ক করুন',
+      'en': 'Sync complete — but {count} entries could not be sent yet, sync again later',
+    },
+    'syncing': {
+      'bn': 'সিঙ্ক হচ্ছে…',
+      'en': 'Syncing…',
     },
     // ----- মালিক নোটিশ -----
     'owner_panel_title': {
@@ -1580,6 +1588,19 @@ class Lang {
     'tab_settings': {
       'bn': 'সেটিংস',
       'en': 'Settings',
+    },
+    // ----- ভাসমান নেভিগেশন বার (v1.3.7) -----
+    'tab_search': {
+      'bn': 'খুঁজুন',
+      'en': 'Search',
+    },
+    'tab_report': {
+      'bn': 'রিপোর্ট',
+      'en': 'Report',
+    },
+    'tab_more': {
+      'bn': 'আরও',
+      'en': 'More',
     },
     'customers_list_title': {
       'bn': 'গ্রাহক তালিকা',
