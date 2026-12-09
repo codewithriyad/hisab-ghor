@@ -1,0 +1,50 @@
+name: Build iOS (unsigned IPA)
+
+# iPhone-এর জন্য unsigned IPA বানায়। সাইন করা হয় না — ব্যবহারকারী
+# নিজের Apple ID দিয়ে Sideloadly/AltStore দিয়ে সাইন করে আইফোনে
+# বসাবেন। তাই এখানে কোনো সার্টিফিকেট/সিক্রেট লাগে না।
+# macOS রানার খরচ বেশি বলে প্রত্যেক পুশে চলে না: হাতে চালাতে হয়
+# (Actions → Build iOS → Run workflow), অথবা app/ios বা এই
+# ওয়ার্কফ্লো বদলালে নিজে থেকে চলে।
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "app/ios/**"
+      - ".github/workflows/build-ios.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.2"
+          channel: stable
+      - name: Pub get
+        working-directory: app
+        run: flutter pub get
+      - name: Build iOS (no codesign)
+        working-directory: app
+        run: flutter build ios --release --no-codesign
+      # .app-কে Payload ফোল্ডারে বসিয়ে IPA (zip) বানাও।
+      - name: Package unsigned IPA
+        working-directory: app
+        run: |
+          rm -rf Payload hisab-ghor.ipa
+          mkdir Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -r hisab-ghor.ipa Payload
+          ls -lh hisab-ghor.ipa
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: hisab-ghor-ipa
+          path: app/hisab-ghor.ipa
+          if-no-files-found: error
