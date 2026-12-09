@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
 import android.os.Build
+import android.provider.ContactsContract
 import android.provider.Settings
 import android.provider.Telephony
 import android.telephony.SmsManager
@@ -32,6 +33,9 @@ class MainActivity : FlutterActivity() {
     private val channelName = "hisabghor/sms"
     private val installChannelName = "hisabghor/install"
     private val permChannelName = "hisabghor/permissions"
+    private val contactsChannelName = "hisabghor/contacts"
+    private val contactPickRequestCode = 9003
+    private var pendingContactResult: MethodChannel.Result? = null
     private val permRequestCode = 9001
     private val genericPermRequestCode = 9002
     private var pendingPermResult: MethodChannel.Result? = null
@@ -221,6 +225,75 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        // --- কন্টাক্ট বাছাই চ্যানেল — "hisabghor/contacts"।
+        // সিস্টেম কন্টাক্ট পিকার (ACTION_PICK): ব্যবহারকারী নিজে
+        // একজনকে বাছেন, তাই READ_CONTACTS পারমিশন লাগে না।
+        // বাছা কন্টাক্টের নাম + প্রথম নম্বর Dart-এ ফেরে; বাতিল
+        // করলে null (ফর্মে কিছু বদলায় না)।
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, contactsChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "pickContact" -> {
+                        if (pendingContactResult != null) {
+                            result.success(null)
+                        } else {
+                            try {
+                                pendingContactResult = result
+                                val intent = Intent(
+                                    Intent.ACTION_PICK,
+                                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+                                )
+                                @Suppress("DEPRECATION")
+                                startActivityForResult(intent, contactPickRequestCode)
+                            } catch (e: Exception) {
+                                pendingContactResult = null
+                                result.success(null)
+                            }
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != contactPickRequestCode) return
+        val result = pendingContactResult
+        pendingContactResult = null
+        if (result == null) return
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) {
+            result.success(null)
+            return
+        }
+        try {
+            var name = ""
+            var phone = ""
+            contentResolver.query(
+                uri,
+                arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                ),
+                null, null, null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    name = cursor.getString(0) ?: ""
+                    phone = cursor.getString(1) ?: ""
+                }
+            }
+            if (name.isEmpty() && phone.isEmpty()) {
+                result.success(null)
+            } else {
+                result.success(mapOf("name" to name, "phone" to phone))
+            }
+        } catch (e: Exception) {
+            result.success(null)
+        }
     }
 
     private fun hasPermission(perm: String) =
