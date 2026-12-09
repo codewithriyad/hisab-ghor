@@ -30,6 +30,15 @@ jobs:
       - name: Pub get
         working-directory: app
         run: flutter pub get
+      # সব প্লাগইন Swift Package — CocoaPods integration থাকলে
+      # "sandbox is not in sync with the Podfile.lock" এররে বিল্ড ভাঙে
+      # (প্রথম রানেই দেখা গেছে)। তাই বিল্ডের আগে CocoaPods সরিয়ে
+      # Swift Package Manager পথে বিল্ড হয়।
+      - name: Remove CocoaPods (plugins are Swift Packages)
+        working-directory: app/ios
+        run: |
+          pod deintegrate || true
+          rm -rf Pods Podfile.lock Podfile
       - name: Build iOS (no codesign)
         working-directory: app
         run: flutter build ios --release --no-codesign
