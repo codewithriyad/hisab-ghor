@@ -408,6 +408,7 @@ const userJson = (u) => ({
 
 const entryJson = (e) => ({
   id: e.id, customer_id: e.customer_id, customer_name: e.customer_name,
+  customer_phone: e.customer_phone || null,
   // কাস্টমার কোন দোকানের — অ্যাপের ক্যাশ দোকান অনুযায়ী আলাদা রাখতে।
   shop_id: e.shop_id || null,
   type: e.type, amount: Number(e.amount),
@@ -1122,40 +1123,77 @@ function saveProofImage(proof) {
 
 // লেজার সিলেক্ট — কাস্টমারের নাম, দোকান, আর কে এন্ট্রি দিয়েছে।
 const ledgerSelect = `
-  SELECT l.*, u.name AS customer_name, u.shop_id AS shop_id,
+  SELECT l.*, u.name AS customer_name, u.phone AS customer_phone,
+         u.shop_id AS shop_id,
          cb.name AS created_by_name
   FROM ledger l JOIN users u ON u.id=l.customer_id
   LEFT JOIN users cb ON cb.id=l.created_by`;
 
+// এন্ট্রি খোঁজার শর্ত (?q=) — নাম, নম্বর, অঙ্ক, নোট, তারিখ, TrxID।
+// বাংলা অঙ্ক লাতিনে বদলে মেলানো হয় (৫০০ লিখলেও 500 আসবে)।
+// q না থাকলে কোনো শর্ত যোগ হয় না — পুরনো অ্যাপ আগের মতোই চলে।
+const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
+function ledgerSearchClause(rawQ, startIndex) {
+  const q = String(rawQ || '')
+    .replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d)))
+    .replace(/,/g, '')
+    .trim()
+    .toLowerCase();
+  if (!q) return { clause: '', args: [] };
+  const like = '%' + q.replace(/[%_\\]/g, '\\$&') + '%';
+  const i = startIndex;
+  let clause = ` AND (u.name ILIKE $${i} OR u.phone ILIKE $${i}
+    OR COALESCE(l.note,'') ILIKE $${i} OR COALESCE(l.trx_id,'') ILIKE $${i}
+    OR l.amount::text LIKE $${i}
+    OR to_char(l.date,'YYYY-MM-DD') LIKE $${i}
+    OR to_char(l.date,'DD/MM/YYYY') LIKE $${i}`;
+  if (q === 'baki' || q === 'বাকি') clause += ` OR l.type='baki'`;
+  if (q === 'joma' || q === 'জমা') clause += ` OR l.type='joma'`;
+  clause += ')';
+  return { clause, args: [like] };
+}
+
 app.get('/api/ledger', auth, async (req, res) => {
   const customerId = req.query.customer_id;
+  const search = (n) => ledgerSearchClause(req.query.q, n);
+  const limit = req.query.q ? ' LIMIT 200' : '';
   let rows;
   if (req.user.role === 'root') {
-    rows = customerId
-      ? (await pool.query(
-          `${ledgerSelect} WHERE l.customer_id=$1 ORDER BY l.date DESC, l.created_at DESC`, [customerId])).rows
-      : (await pool.query(
-          `${ledgerSelect} ORDER BY l.date DESC, l.created_at DESC`)).rows;
+    if (customerId) {
+      const s = search(2);
+      rows = (await pool.query(
+        `${ledgerSelect} WHERE l.customer_id=$1${s.clause} ORDER BY l.date DESC, l.created_at DESC${limit}`,
+        [customerId, ...s.args])).rows;
+    } else {
+      const s = search(1);
+      rows = (await pool.query(
+        `${ledgerSelect} WHERE 1=1${s.clause} ORDER BY l.date DESC, l.created_at DESC${limit}`,
+        s.args)).rows;
+    }
   } else if (req.user.role === 'shopkeeper' || req.user.role === 'employee') {
     if (customerId) {
       if (!(await customerVisibleTo(req.user, customerId))) {
         return res.status(403).json({ error: 'এই কাস্টমারের ডাটা দেখার অধিকার নেই' });
       }
+      const s = search(2);
       rows = (await pool.query(
-        `${ledgerSelect} WHERE l.customer_id=$1 ORDER BY l.date DESC`, [customerId])).rows;
+        `${ledgerSelect} WHERE l.customer_id=$1${s.clause} ORDER BY l.date DESC${limit}`,
+        [customerId, ...s.args])).rows;
     } else if (req.user.role === 'employee') {
       // কর্মচারী: শুধু নিজের দোকানের এন্ট্রি।
+      const s = search(2);
       rows = (await pool.query(
-        `${ledgerSelect} WHERE u.shop_id=$1 ORDER BY l.date DESC`,
-        [req.user.shop_id])).rows;
+        `${ledgerSelect} WHERE u.shop_id=$1${s.clause} ORDER BY l.date DESC${limit}`,
+        [req.user.shop_id, ...s.args])).rows;
     } else {
       // দোকানদার: চলতি দোকানের এন্ট্রি (পুরনো অ্যাপ: প্রথম দোকান)।
       const { shop, error } = await ownerShopFromQuery(req);
       if (error) return res.status(403).json({ error });
+      const s = search(2);
       rows = shop
         ? (await pool.query(
-            `${ledgerSelect} WHERE u.shop_id=$1 ORDER BY l.date DESC`,
-            [shop.id])).rows
+            `${ledgerSelect} WHERE u.shop_id=$1${s.clause} ORDER BY l.date DESC${limit}`,
+            [shop.id, ...s.args])).rows
         : [];
     }
   } else {
@@ -1163,8 +1201,10 @@ app.get('/api/ledger', auth, async (req, res) => {
     if (customerId && customerId !== req.user.id) {
       return res.status(403).json({ error: 'এই কাস্টমারের ডাটা দেখার অধিকার নেই' });
     }
+    const s = search(2);
     rows = (await pool.query(
-      `${ledgerSelect} WHERE l.customer_id=$1 ORDER BY l.date DESC`, [req.user.id])).rows;
+      `${ledgerSelect} WHERE l.customer_id=$1${s.clause} ORDER BY l.date DESC${limit}`,
+      [req.user.id, ...s.args])).rows;
   }
   res.json({ entries: rows.map(entryJson) });
 });
