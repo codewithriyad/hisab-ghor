@@ -7,6 +7,7 @@ import 'package:workmanager/workmanager.dart';
 import 'api.dart';
 import 'backup_scheduler.dart';
 import 'drive_backup.dart';
+import 'entry_search.dart';
 import 'expense_screen.dart';
 import 'lang.dart';
 import 'models.dart';
@@ -398,6 +399,18 @@ class _HomeScreenState extends State<HomeScreen> {
         // দিনের হিসাব হোমের ৩ বোতামের সারিতে, সেটিংস নিচের ট্যাবে —
         // AppBar-এ তাই আর নেই।
         actions: [
+          // সব কাস্টমারের এন্ট্রি একসাথে খোঁজা — দোকানদার/কর্মচারী।
+          if (me.isShopkeeper || me.isEmployee)
+            IconButton(
+              iconSize: 30,
+              icon: const Icon(Icons.search),
+              tooltip: Lang.t('entry_search_title'),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => EntrySearchScreen(api: api, me: me)),
+              ),
+            ),
           // রিপোর্ট কর্মচারী দেখবে না।
           if (!me.isOwner && !me.isEmployee)
             IconButton(

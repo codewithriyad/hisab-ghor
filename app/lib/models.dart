@@ -299,6 +299,7 @@ class LedgerEntry {
   final String id; // সার্ভার id বা লোকাল temp id (local-...)
   final String customerId;
   final String customerName;
+  final String? customerPhone; // সার্চের ফলাফলে দেখাতে (সার্ভার থেকে)
   final String? shopId; // কাস্টমার কোন দোকানের — ক্যাশ আলাদা রাখতে
   final String type; // baki | joma
   final double amount;
@@ -315,6 +316,7 @@ class LedgerEntry {
     required this.id,
     required this.customerId,
     required this.customerName,
+    this.customerPhone,
     this.shopId,
     required this.type,
     required this.amount,
@@ -342,6 +344,7 @@ class LedgerEntry {
         id: '${j['id']}',
         customerId: '${j['customer_id']}',
         customerName: '${j['customer_name'] ?? j['customerName'] ?? ''}',
+        customerPhone: j['customer_phone']?.toString(),
         shopId: j['shop_id']?.toString(),
         type: '${j['type']}',
         amount: (j['amount'] as num?)?.toDouble() ?? 0,
@@ -359,6 +362,7 @@ class LedgerEntry {
         'id': id,
         'customer_id': customerId,
         'customer_name': customerName,
+        'customer_phone': customerPhone,
         'shop_id': shopId,
         'type': type,
         'amount': amount,
@@ -375,6 +379,7 @@ class LedgerEntry {
         id: id ?? this.id,
         customerId: customerId,
         customerName: customerName,
+        customerPhone: customerPhone,
         shopId: shopId,
         type: type,
         amount: amount,

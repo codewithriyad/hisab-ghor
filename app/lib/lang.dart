@@ -406,6 +406,34 @@ class Lang {
       'bn': 'কাস্টমারের নাম বা নম্বর খুঁজুন',
       'en': 'Search by customer name or number',
     },
+    'add_from_contacts': {
+      'bn': 'কন্টাক্ট থেকে যোগ করুন',
+      'en': 'Add from contacts',
+    },
+    'contact_pick_failed': {
+      'bn': 'কন্টাক্ট বাছাই করা যায়নি — হাতে লিখে দিন',
+      'en': 'Could not pick a contact — please type it in',
+    },
+    'entry_search_title': {
+      'bn': 'এন্ট্রি খুঁজুন',
+      'en': 'Search entries',
+    },
+    'entry_search_hint': {
+      'bn': 'অঙ্ক, নোট বা তারিখ দিয়ে এন্ট্রি খুঁজুন',
+      'en': 'Search entries by amount, note or date',
+    },
+    'entry_search_all_hint': {
+      'bn': 'নাম, নম্বর, অঙ্ক বা নোট দিয়ে সব এন্ট্রি খুঁজুন',
+      'en': 'Search all entries by name, number, amount or note',
+    },
+    'no_search_results': {
+      'bn': 'মিলে যাওয়া কোনো এন্ট্রি নেই',
+      'en': 'No matching entries',
+    },
+    'entry_search_offline': {
+      'bn': 'ইন্টারনেট নেই — সব এন্ট্রি খুঁজতে ইন্টারনেট লাগবে',
+      'en': 'No internet — searching all entries needs internet',
+    },
     'sort_due': {
       'bn': 'বাকি বেশি',
       'en': 'Most due first',

@@ -387,6 +387,18 @@ class ApiClient {
     return (res['entries'] as List).map((e) => LedgerEntry.fromJson(e)).toList();
   }
 
+  /// সব কাস্টমারের এন্ট্রি একসাথে খোঁজা — নাম, নম্বর, অঙ্ক বা নোট
+  /// দিয়ে। সার্ভার শুধু নিজের দোকানের এন্ট্রিই ফেরায় (কর্মচারীর
+  /// ক্ষেত্রে তার দোকানের)। বাংলা অঙ্ক সার্ভারও বোঝে।
+  Future<List<LedgerEntry>> searchLedger(String query) async {
+    final parts = [
+      'q=${Uri.encodeQueryComponent(query)}',
+      if (_shopQuery.isNotEmpty) _shopQuery,
+    ];
+    final res = await _req('GET', '/ledger?${parts.join('&')}');
+    return (res['entries'] as List).map((e) => LedgerEntry.fromJson(e)).toList();
+  }
+
   Future<Totals> totals({String? customerId}) async {
     final parts = [
       if (customerId != null) 'customer_id=$customerId',

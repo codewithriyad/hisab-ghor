@@ -221,6 +221,8 @@ class _PermissionSetupScreenState extends State<PermissionSetupScreen>
               granted: _notifyGranted,
               onRequest: () => NotifyService.requestPermission(),
             ),
+            // iOS-এ SMS পড়া/পাঠানো যায় না — সারিটাই দেখানো হয় না।
+            if (Platform.isAndroid)
             _row(
               icon: Icons.sms,
               titleKey: 'perm_sms_title',
@@ -250,6 +252,8 @@ class _PermissionSetupScreenState extends State<PermissionSetupScreen>
                 return AppPermissions.requestPermissions([p]);
               },
             ),
+            // iOS-এ APK ইনস্টল হয় না — এই সারিও শুধু Android-এ।
+            if (Platform.isAndroid)
             _row(
               icon: Icons.install_mobile,
               titleKey: 'perm_install_title',

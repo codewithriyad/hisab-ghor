@@ -964,8 +964,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ],
         // ৬. স্বয়ংক্রিয় সুবিধা (SMS পড়ে জমা ধরা + অটো রিমাইন্ডার)
-        // কর্মচারীর জন্য নয়।
-        if (!widget.me.isEmployee) ...[
+        // কর্মচারীর জন্য নয়। iOS-এ SMS পড়া/পাঠানো যায় না —
+        // সেখানে এই সেকশনই দেখানো হয় না।
+        if (!widget.me.isEmployee && SmsService.supported) ...[
         const Divider(height: 32),
         _sectionTitle(Lang.t('auto_features_section')),
         SwitchListTile(

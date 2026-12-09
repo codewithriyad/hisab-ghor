@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -93,6 +94,9 @@ class UpdateChecker {
   /// checked=false মানে চেকটাই করা যায়নি (নেট/সার্ভার/GitHub সব ফেইল)।
   static Future<({bool checked, Map<String, String>? update})> checkDetailed(
       {String? baseUrl}) async {
+    // iOS-এ APK ইনস্টল হয় না — আপডেট App Store দিয়েই আসবে,
+    // তাই ফোর্স-আপডেট স্ক্রিন সেখানে কখনো দেখানো হবে না।
+    if (!Platform.isAndroid) return (checked: true, update: null);
     final info = await PackageInfo.fromPlatform();
     final current = info.version;
     // 1) সার্ভার আগে — GET {origin}/api/version।

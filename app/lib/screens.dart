@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 import 'certificate_screen.dart';
 import 'day_close_screen.dart';
+import 'entry_search.dart';
 import 'lang.dart';
 import 'local_db.dart';
 import 'manage_screens.dart';
@@ -703,6 +704,15 @@ class _LedgerViewState extends State<LedgerView> {
   List<JomaRequest> _requests = [];
   // মাসের ফিল্টার: 'all' মানে সব মাস; নাহলে 'yyyy-MM' চাবি।
   String _monthFilter = 'all';
+  // পুরনো এন্ট্রি খোঁজা — অঙ্ক, নোট বা তারিখ (বাংলা/ইংরেজি অঙ্ক)।
+  String _entryQuery = '';
+  final _entrySearchCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _entrySearchCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -783,9 +793,16 @@ class _LedgerViewState extends State<LedgerView> {
       months.add(monthKey(parseIso(e.date)));
     }
     final monthList = months.toList()..sort((a, b) => b.compareTo(a));
-    final visible = _monthFilter == 'all'
+    var visible = _monthFilter == 'all'
         ? _entries
         : _entries.where((e) => monthKey(parseIso(e.date)) == _monthFilter).toList();
+    if (_entryQuery.trim().isNotEmpty) {
+      visible = visible
+          .where((e) => entryMatchesQuery(e, _entryQuery,
+              customerName: widget.customer.name,
+              customerPhone: widget.customer.phone))
+          .toList();
+    }
     // যোগ করার বোতাম এখানেই থাকে — সংরক্ষণ হলে সাথে সাথে _load()
     // চলে, তাই নতুন এন্ট্রি দেখতে লগআউট-লগইন লাগে না।
     return Scaffold(
@@ -975,6 +992,32 @@ class _LedgerViewState extends State<LedgerView> {
               ),
             ),
           ),
+        // পুরনো এন্ট্রি খোঁজার ঘর — অঙ্ক, নোট বা তারিখ লিখলেই
+        // মিলে যাওয়া এন্ট্রিগুলোই দেখায়; মুছলে সব ফিরে আসে।
+        if (_entries.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: TextField(
+                controller: _entrySearchCtrl,
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search),
+                  hintText: Lang.t('entry_search_hint'),
+                  border: const OutlineInputBorder(),
+                  suffixIcon: _entryQuery.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.close),
+                          onPressed: () => setState(() {
+                            _entrySearchCtrl.clear();
+                            _entryQuery = '';
+                          }),
+                        ),
+                ),
+                onChanged: (v) => setState(() => _entryQuery = v),
+              ),
+            ),
+          ),
         if (monthList.length > 1)
           SliverToBoxAdapter(
             child: SizedBox(
@@ -1040,7 +1083,7 @@ class _LedgerViewState extends State<LedgerView> {
         if (visible.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
-            child: Center(child: Text(Lang.t('no_entries'), style: const TextStyle(fontSize: 16))),
+            child: Center(child: Text(Lang.t(_entryQuery.trim().isEmpty ? 'no_entries' : 'no_search_results'), style: const TextStyle(fontSize: 16))),
           )
         else
           SliverList.builder(
@@ -1739,6 +1782,24 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
           constraints: const BoxConstraints(maxWidth: 440),
           child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
+              // ফোনের কন্টাক্ট থেকে নাম-নম্বর বসানো (Android-এ
+              // সিস্টেম পিকার — আলাদা পারমিশন লাগে না)।
+              if (ContactPicker.supported) ...[
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final picked = await ContactPicker.pick();
+                    if (picked == null) return;
+                    if (picked.name.isNotEmpty) nameCtrl.text = picked.name;
+                    if (picked.phone.isNotEmpty) phoneCtrl.text = picked.phone;
+                  },
+                  icon: const Icon(Icons.contacts),
+                  label: Text(Lang.t('add_from_contacts'),
+                      style: const TextStyle(fontSize: 16)),
+                  style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12)),
+                ),
+                const SizedBox(height: 12),
+              ],
               TextField(controller: nameCtrl, decoration: InputDecoration(labelText: Lang.t('name'), border: const OutlineInputBorder())),
               const SizedBox(height: 12),
               TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: Lang.t('mobile_number'), border: const OutlineInputBorder())),

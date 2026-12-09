@@ -16,6 +16,33 @@ String bn(String input) {
 
 String bnNum(num value) => bn(value.toStringAsFixed(value % 1 == 0 ? 0 : 2));
 
+/// বাংলা অঙ্ক (০-৯) লাতিন অঙ্কে বদলাও — খোঁজা/নম্বর মেলাতে।
+/// বাকি অক্ষর যেমন আছে তেমনই থাকে।
+String normalizeDigits(String input) {
+  final buf = StringBuffer();
+  for (final ch in input.split('')) {
+    final i = _bnDigits.indexOf(ch);
+    buf.write(i >= 0 ? '$i' : ch);
+  }
+  return buf.toString();
+}
+
+/// ফোনের কন্টাক্টের নম্বর বাংলাদেশি মোবাইলের আকারে (01XXXXXXXXX)
+/// পরিষ্কার করো: +880/880/00880 থাকলে 0 দিয়ে শুরু, ফাঁকা/ড্যাশ/
+/// বন্ধনী বাদ, বাংলা অঙ্কও চলবে। নম্বর না থাকলে ফাঁকা।
+/// বাংলাদেশি মোবাইলের আকারে না মিললে শুধু অঙ্কগুলো ফেরায়
+/// (দোকানদার ফর্মে দেখে ঠিক করে নিতে পারবে)।
+String normalizeBdPhone(String raw) {
+  var digits = normalizeDigits(raw).replaceAll(RegExp(r'[^0-9]'), '');
+  if (digits.isEmpty) return '';
+  if (digits.startsWith('00880')) digits = digits.substring(5);
+  if (digits.startsWith('880') && digits.length == 13) {
+    digits = '0${digits.substring(3)}';
+  }
+  if (digits.length == 10 && digits.startsWith('1')) digits = '0$digits';
+  return digits;
+}
+
 /// টাকা: ৳১,২৩,৪৫৬ — হাজার বিভাজক ইংরেজি কমা দিয়ে, সংখ্যা বাংলায়।
 String taka(num amount) {
   final neg = amount < 0;
