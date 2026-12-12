@@ -15,6 +15,10 @@ class BiometricUnlock {
   static const _prefKey = 'biometric_unlock';
   static final LocalAuthentication _auth = LocalAuthentication();
 
+  /// শেষ সফল যাচাইয়ের সময় — প্রম্পটের নিজের pause/resume-এ
+  /// যেন সাথে সাথে আবার লক না হয়, সেটা দেখতে লাগে।
+  static DateTime? lastAuthenticatedAt;
+
   /// শুধু Android/iOS-এ — ডেস্কটপ/ওয়েবে সুইচই দেখাবে না।
   static bool get platformSupported =>
       !kIsWeb && (Platform.isAndroid || Platform.isIOS);
@@ -49,11 +53,13 @@ class BiometricUnlock {
   static Future<bool> authenticate() async {
     if (!platformSupported) return false;
     try {
-      return await _auth.authenticate(
+      final ok = await _auth.authenticate(
         localizedReason: Lang.t('biometric_reason'),
         biometricOnly: false,
         persistAcrossBackgrounding: true,
       );
+      if (ok) lastAuthenticatedAt = DateTime.now();
+      return ok;
     } catch (_) {
       return false;
     }

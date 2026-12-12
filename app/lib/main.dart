@@ -56,6 +56,14 @@ class _HisabGhorAppState extends State<HisabGhorApp>
   // ফিঙ্গারপ্রিন্ট আনলক — চালু থাকলে অ্যাপ খুললে/ফিরে এলে লক।
   // লগইন করা না থাকলে লক চায় না; বায়োমেট্রিক না থাকলে আটকায় না।
   bool _locked = false;
+  // সত্যিকারের ব্যাকগ্রাউন্ডে গিয়েছিল কি না + শেষ আনলকের সময়।
+  // বায়োমেট্রিক প্রম্পট নিজেই অ্যাপকে pause/resume করায় — সেটাকে
+  // ব্যাকগ্রাউন্ড ধরে আবার লক করলেই আনলকের পরপরই আবার
+  // ফিঙ্গারপ্রিন্ট চায় (ঘুরে ফিরে একই পর্দা)। তাই: শুধু সত্যিকারের
+  // ব্যাকগ্রাউন্ড (paused) থেকে ফিরলেই লক, আর আনলক/লগইনের
+  // পরের কিছুক্ষণ resume এলেও লক নয়।
+  bool _wasPaused = false;
+  DateTime? _unlockedAt;
 
   @override
   void initState() {
@@ -72,12 +80,24 @@ class _HisabGhorAppState extends State<HisabGhorApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // ব্যাকগ্রাউন্ড থেকে ফিরলেই আবার লক (চালু থাকলে + লগইন থাকলে)।
-    if (state == AppLifecycleState.resumed) _maybeLock();
+    if (state == AppLifecycleState.paused) _wasPaused = true;
+    // সত্যিকারের ব্যাকগ্রাউন্ড থেকে ফিরলেই আবার লক
+    // (চালু থাকলে + লগইন থাকলে)।
+    if (state == AppLifecycleState.resumed && _wasPaused) {
+      _wasPaused = false;
+      _maybeLock();
+    }
   }
 
   Future<void> _maybeLock() async {
     if (me == null || _locked) return;
+    // আনলক/লগইনের পরপরই আসা resume (বায়োমেট্রিক প্রম্পটের
+    // নিজের pause/resume) — আবার লক নয়।
+    final at = _unlockedAt ?? BiometricUnlock.lastAuthenticatedAt;
+    if (at != null &&
+        DateTime.now().difference(at) < const Duration(seconds: 15)) {
+      return;
+    }
     if (!await BiometricUnlock.enabled()) return;
     if (!await BiometricUnlock.available()) return;
     if (mounted && me != null) setState(() => _locked = true);
@@ -140,6 +160,9 @@ class _HisabGhorAppState extends State<HisabGhorApp>
   }
 
   Future<void> _onLoggedIn(AppUser user) async {
+    // পিন দিয়ে ঢোকার পরপরই আবার ফিঙ্গারপ্রিন্ট চাইবে না।
+    _unlockedAt = DateTime.now();
+    _locked = false;
     setState(() => me = user);
     final msg = await SyncService(api).sync(user);
     if (mounted) setState(() => _syncMsg = msg);
@@ -246,7 +269,11 @@ class _HisabGhorAppState extends State<HisabGhorApp>
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : (me != null && _locked)
               ? BiometricLockScreen(
-                  onUnlocked: () => setState(() => _locked = false),
+                  onUnlocked: () => setState(() {
+                    _locked = false;
+                    _unlockedAt = DateTime.now();
+                    _wasPaused = false;
+                  }),
                   // পিন বিকল্প — লগআউট হয়ে লগইন পর্দায় পিন দিতে হবে।
                   onUsePin: _logout,
                 )
