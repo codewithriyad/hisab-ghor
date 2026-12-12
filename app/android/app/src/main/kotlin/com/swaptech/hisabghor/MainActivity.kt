@@ -13,7 +13,7 @@ import android.telephony.SmsManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -29,7 +29,8 @@ import java.io.File
 /// - queryInbox {sinceMs}: ওই সময়ের পরের ইনবক্স SMS (id, address, body, date)
 /// - sendSms {phone, body}: SmsManager দিয়ে সরাসরি পাঠায় (লম্বা
 ///   মেসেজ multipart-এ ভাগ করে)
-class MainActivity : FlutterActivity() {
+// FlutterFragmentActivity — local_auth (ফিঙ্গারপ্রিন্ট আনলক) এর জন্য লাগে।
+class MainActivity : FlutterFragmentActivity() {
     private val channelName = "hisabghor/sms"
     private val installChannelName = "hisabghor/install"
     private val permChannelName = "hisabghor/permissions"
