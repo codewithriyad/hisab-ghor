@@ -9,6 +9,7 @@ class AppUser {
   final String? shopkeeperId; // কাস্টমার/কর্মচারীর ক্ষেত্রে: কোন দোকানদারের অধীনে
   final String? shopId; // কাস্টমার/কর্মচারী কোন দোকানের (shops.id)
   final bool isApproved; // কর্মচারীর অনুমোদন (বাকি রোলে সবসময় true)
+  final bool isArchived; // কাস্টমার আর্কাইভ — তালিকা থেকে সরে থাকে, হিসাব থাকে
   final bool isBlocked; // অ্যাকাউন্ট বন্ধ করা আছে কি না
   final String? shopName; // দোকানদারের প্রথম দোকানের নাম (আয়না)
   final String? shopCode; // দোকান কোড (HG-XXXX) — দোকানদারের প্রথম দোকানের, কাস্টমার/কর্মচারীর নিজের দোকানের
@@ -28,6 +29,7 @@ class AppUser {
     this.shopkeeperId,
     this.shopId,
     this.isApproved = true,
+    this.isArchived = false,
     this.isBlocked = false,
     this.shopName,
     this.shopCode,
@@ -77,6 +79,7 @@ class AppUser {
         shopkeeperId: j['shopkeeper_id']?.toString(),
         shopId: j['shop_id']?.toString(),
         isApproved: j['is_approved'] != false && j['is_approved'] != 0,
+        isArchived: j['is_archived'] == true || j['is_archived'] == 1,
         isBlocked: j['is_blocked'] == true || j['is_blocked'] == 1,
         shopName: j['shop_name']?.toString(),
         shopCode: j['shop_code']?.toString(),
@@ -98,6 +101,7 @@ class AppUser {
         shopkeeperId: shopkeeperId,
         shopId: shopId,
         isApproved: isApproved,
+        isArchived: isArchived,
         isBlocked: isBlocked,
         shopName: shopName,
         shopCode: shopCode,
@@ -118,6 +122,7 @@ class AppUser {
         'shopkeeper_id': shopkeeperId,
         'shop_id': shopId,
         'is_approved': isApproved,
+        'is_archived': isArchived ? 1 : 0,
         'is_blocked': isBlocked,
         'shop_name': shopName,
         'shop_code': shopCode,
@@ -311,6 +316,7 @@ class LedgerEntry {
   final String? paymentMethod; // জমার মাধ্যম: cash | bkash | nagad (বাকিতে null)
   final String? trxId; // বিকাশ/নগদ জমার TrxID (থাকলে)
   final bool hasProof; // জমার সাথে পেমেন্টের ছবি আছে কি না (শুধু বিকাশ/নগদ জমায়)
+  final String? deletedAt; // মুছে ফেলা থাকলে সময় (soft delete), নাহলে null
 
   const LedgerEntry({
     required this.id,
@@ -328,7 +334,10 @@ class LedgerEntry {
     this.paymentMethod,
     this.trxId,
     this.hasProof = false,
+    this.deletedAt,
   });
+
+  bool get isDeleted => deletedAt != null && deletedAt!.isNotEmpty;
 
   bool get isBaki => type == 'baki';
 
@@ -356,6 +365,7 @@ class LedgerEntry {
         paymentMethod: j['payment_method']?.toString(),
         trxId: j['trx_id']?.toString(),
         hasProof: j['has_proof'] == true || j['has_proof'] == 1,
+        deletedAt: j['deleted_at']?.toString(),
       );
 
   Map<String, dynamic> toJson() => {
@@ -373,6 +383,7 @@ class LedgerEntry {
         'payment_method': paymentMethod,
         'trx_id': trxId,
         'has_proof': hasProof,
+        'deleted_at': deletedAt,
       };
 
   LedgerEntry copyWith({bool? pendingSync, String? id, String? paymentMethod, bool? hasProof}) => LedgerEntry(
@@ -391,6 +402,7 @@ class LedgerEntry {
         paymentMethod: paymentMethod ?? this.paymentMethod,
         trxId: trxId,
         hasProof: hasProof ?? this.hasProof,
+        deletedAt: deletedAt,
       );
 }
 
@@ -507,3 +519,118 @@ List<LedgerEntry> entriesOfShop(List<LedgerEntry> entries, String? shopId) =>
     shopId == null
         ? entries
         : entries.where((e) => e.shopId == shopId).toList();
+
+/// এন্ট্রি বদলানোর ইতিহাসের একটা রো — কে, কখন, আগের/নতুন মান।
+class EntryHistory {
+  final String id;
+  final String entryId;
+  final String action; // edit | delete | restore
+  final String? actorName;
+  final String? oldType;
+  final double? oldAmount;
+  final String? oldNote;
+  final String? oldDate;
+  final String? newType;
+  final double? newAmount;
+  final String? newNote;
+  final String? newDate;
+  final String? createdAt;
+
+  const EntryHistory({
+    required this.id,
+    required this.entryId,
+    required this.action,
+    this.actorName,
+    this.oldType,
+    this.oldAmount,
+    this.oldNote,
+    this.oldDate,
+    this.newType,
+    this.newAmount,
+    this.newNote,
+    this.newDate,
+    this.createdAt,
+  });
+
+  String get actionLabel => Lang.t(switch (action) {
+        'delete' => 'history_delete',
+        'restore' => 'history_restore',
+        _ => 'history_edit',
+      });
+
+  factory EntryHistory.fromJson(Map<String, dynamic> j) => EntryHistory(
+        id: '${j['id']}',
+        entryId: '${j['entry_id']}',
+        action: '${j['action'] ?? 'edit'}',
+        actorName: j['actor_name']?.toString(),
+        oldType: j['old_type']?.toString(),
+        oldAmount: (j['old_amount'] as num?)?.toDouble(),
+        oldNote: j['old_note']?.toString(),
+        oldDate: j['old_date']?.toString(),
+        newType: j['new_type']?.toString(),
+        newAmount: (j['new_amount'] as num?)?.toDouble(),
+        newNote: j['new_note']?.toString(),
+        newDate: j['new_date']?.toString(),
+        createdAt: j['created_at']?.toString(),
+      );
+}
+
+/// অফলাইনে সিঙ্কের অপেক্ষায় থাকা একটা কাজ — কোন কাস্টমার,
+/// কত টাকা, বাকি/জমা, কখন দেওয়া (local_db sync queue থেকে)।
+class PendingSyncEntry {
+  final int queueId;
+  final String op; // ledger.create | ledger.update | ledger.delete
+  final String customerId;
+  final String customerName;
+  final String type; // baki | joma (জানা না থাকলে '')
+  final double? amount;
+  final String date; // এন্ট্রির তারিখ yyyy-MM-dd (থাকলে)
+  final String note;
+  final String queuedAt; // কিউয়ে ঢোকার সময় (ISO)
+
+  const PendingSyncEntry({
+    required this.queueId,
+    required this.op,
+    required this.customerId,
+    required this.customerName,
+    required this.type,
+    this.amount,
+    this.date = '',
+    this.note = '',
+    this.queuedAt = '',
+  });
+
+  bool get isBaki => type == 'baki';
+
+  String get opLabel => Lang.t(switch (op) {
+        'ledger.update' => 'pending_op_update',
+        'ledger.delete' => 'pending_op_delete',
+        _ => 'pending_op_create',
+      });
+
+  /// queue-র একটা রো (op + payload JSON) থেকে বানানো।
+  /// [nameOf] দিয়ে কাস্টমারের নাম মেলানো হয় (payload-এ নাম
+  /// থাকলে সেটাই; না থাকলে ক্যাশের নাম; তাও না হলে ফাঁকা)।
+  factory PendingSyncEntry.fromQueueRow(
+    Map<String, dynamic> row,
+    Map<String, dynamic> payload, {
+    String Function(String customerId)? nameOf,
+  }) {
+    final customerId = '${payload['customer_id'] ?? ''}';
+    var name = '${payload['customer_name'] ?? ''}';
+    if (name.isEmpty && nameOf != null && customerId.isNotEmpty) {
+      name = nameOf(customerId);
+    }
+    return PendingSyncEntry(
+      queueId: (row['id'] as num?)?.toInt() ?? 0,
+      op: '${row['op'] ?? ''}',
+      customerId: customerId,
+      customerName: name,
+      type: '${payload['type'] ?? ''}',
+      amount: (payload['amount'] as num?)?.toDouble(),
+      date: '${payload['date'] ?? ''}',
+      note: '${payload['note'] ?? ''}',
+      queuedAt: '${row['created_at'] ?? ''}',
+    );
+  }
+}

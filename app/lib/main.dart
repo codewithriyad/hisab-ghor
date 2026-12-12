@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 import 'api.dart';
+import 'biometric.dart';
 import 'backup_scheduler.dart';
 import 'drive_backup.dart';
 import 'entry_search.dart';
@@ -14,8 +15,10 @@ import 'models.dart';
 import 'permission_setup.dart';
 import 'report_screen.dart';
 import 'screens.dart';
+import 'local_db.dart';
 import 'settings_screen.dart';
 import 'update_check.dart';
+import 'v138_screens.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -40,7 +43,8 @@ class HisabGhorApp extends StatefulWidget {
   State<HisabGhorApp> createState() => _HisabGhorAppState();
 }
 
-class _HisabGhorAppState extends State<HisabGhorApp> {
+class _HisabGhorAppState extends State<HisabGhorApp>
+    with WidgetsBindingObserver {
   final ApiClient api = ApiClient();
   AppUser? me;
   bool _loading = true;
@@ -49,11 +53,34 @@ class _HisabGhorAppState extends State<HisabGhorApp> {
   bool _permissionsDone = false;
   // ডার্ক মোড — Settings থেকে বদলানো যায়, SharedPreferences-এ থাকে।
   bool _dark = false;
+  // ফিঙ্গারপ্রিন্ট আনলক — চালু থাকলে অ্যাপ খুললে/ফিরে এলে লক।
+  // লগইন করা না থাকলে লক চায় না; বায়োমেট্রিক না থাকলে আটকায় না।
+  bool _locked = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _init();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // ব্যাকগ্রাউন্ড থেকে ফিরলেই আবার লক (চালু থাকলে + লগইন থাকলে)।
+    if (state == AppLifecycleState.resumed) _maybeLock();
+  }
+
+  Future<void> _maybeLock() async {
+    if (me == null || _locked) return;
+    if (!await BiometricUnlock.enabled()) return;
+    if (!await BiometricUnlock.available()) return;
+    if (mounted && me != null) setState(() => _locked = true);
   }
 
   Future<void> _init() async {
@@ -73,6 +100,11 @@ class _HisabGhorAppState extends State<HisabGhorApp> {
     if (api.token != null && api.me != null) {
       me = api.me;
       _restoreSession();
+      // আগের লগইন থাকলে + ফিঙ্গারপ্রিন্ট চালু থাকলে লক পর্দা আগে।
+      if (await BiometricUnlock.enabled() &&
+          await BiometricUnlock.available()) {
+        _locked = true;
+      }
     }
     setState(() => _loading = false);
   }
@@ -128,6 +160,7 @@ class _HisabGhorAppState extends State<HisabGhorApp> {
     setState(() {
       me = null;
       _syncMsg = '';
+      _locked = false;
     });
   }
 
@@ -211,7 +244,13 @@ class _HisabGhorAppState extends State<HisabGhorApp> {
       themeMode: _dark ? ThemeMode.dark : ThemeMode.light,
       home: _loading
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-          : me == null
+          : (me != null && _locked)
+              ? BiometricLockScreen(
+                  onUnlocked: () => setState(() => _locked = false),
+                  // পিন বিকল্প — লগআউট হয়ে লগইন পর্দায় পিন দিতে হবে।
+                  onUsePin: _logout,
+                )
+              : me == null
               ? LoginScreen(api: api, onLoggedIn: _onLoggedIn)
               : (!me!.isOwner && !_permissionsDone)
                   // প্রথমবার লগইনের পর, হোমের আগে — সব পারমিশন
@@ -304,6 +343,8 @@ class _HomeScreenState extends State<HomeScreen> {
   // হালনাগাদের টিক।
   bool _syncing = false;
   int _refreshTick = 0;
+  // অফলাইন অপেক্ষমাণ এন্ট্রির সংখ্যা — "আরও" প্যানেলের ব্যাজে।
+  int _pendingCount = 0;
 
   @override
   void initState() {
@@ -335,6 +376,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// উপরের সিঙ্ক বোতাম — চলার সময় ঘূর্ণন, শেষে বাংলায় ফল +
   /// হোমের হিসাব/তালিকা নতুন ডাটায় হালনাগাদ।
+  Future<void> _loadPendingCount() async {
+    try {
+      final n = (await LocalDb.pendingQueue()).length;
+      if (mounted) setState(() => _pendingCount = n);
+    } catch (_) {}
+  }
+
   Future<void> _doSync() async {
     if (_syncing) return;
     setState(() => _syncing = true);
@@ -344,16 +392,22 @@ class _HomeScreenState extends State<HomeScreen> {
       _syncing = false;
       _refreshTick++;
     });
+    _loadPendingCount();
     widget.onSynced(m);
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(m)));
   }
 
   /// "আরও" প্যানেল — বড় বড় বোতামে বাকি অপশন।
-  /// দোকানদার: খরচের খাতা + সেটিংস; কর্মচারী: শুধু সেটিংস
-  /// (খরচের খাতা তার জন্য আগেও ছিল না)।
+  /// দোকানদার: খরচের খাতা, মুছে ফেলা এন্ট্রি, অফলাইন অপেক্ষমাণ,
+  /// আর্কাইভ কাস্টমার, সেটিংস। কর্মচারী: মুছে ফেলা এন্ট্রি,
+  /// অফলাইন অপেক্ষমাণ, সেটিংস (খরচ/আর্কাইভ তার জন্য নয়)।
+  /// অফলাইন অপেক্ষমাণে সংখ্যা ব্যাজ থাকে।
   void _showMore() {
     final me = widget.me;
+    // ব্যাজের সংখ্যা প্যানেল খোলার পর হালনাগাদ হয় (প্যানেল
+    // সাথে সাথে খোলে, DB-র জন্য অপেক্ষা করে না)।
+    _loadPendingCount();
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -362,31 +416,82 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (sheetContext) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            if (me.isShopkeeper)
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (me.isShopkeeper) ...[
+                _moreButton(
+                  icon: Icons.receipt_long,
+                  label: Lang.t('expense_book'),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) =>
+                              ExpenseScreen(api: widget.api, me: me)),
+                    );
+                  },
+                ),
+                const SizedBox(height: 12),
+              ],
               _moreButton(
-                icon: Icons.receipt_long,
-                label: Lang.t('expense_book'),
+                icon: Icons.delete_outline,
+                label: Lang.t('deleted_entries'),
                 onTap: () {
                   Navigator.pop(sheetContext);
                   Navigator.push(
                     context,
                     MaterialPageRoute(
-                        builder: (_) =>
-                            ExpenseScreen(api: widget.api, me: me)),
+                        builder: (_) => DeletedEntriesScreen(
+                            api: widget.api, me: me)),
+                  ).then((_) {
+                    if (mounted) setState(() => _refreshTick++);
+                  });
+                },
+              ),
+              const SizedBox(height: 12),
+              _moreButton(
+                icon: Icons.cloud_off,
+                label: Lang.t('pending_sync_list'),
+                badge: _pendingCount,
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const PendingSyncScreen()),
                   );
                 },
               ),
-            if (me.isShopkeeper) const SizedBox(height: 12),
-            _moreButton(
-              icon: Icons.settings,
-              label: Lang.t('tab_settings'),
-              onTap: () {
-                Navigator.pop(sheetContext);
-                setState(() => _tab = me.isShopkeeper ? 2 : 1);
-              },
-            ),
-          ]),
+              const SizedBox(height: 12),
+              if (me.isShopkeeper) ...[
+                _moreButton(
+                  icon: Icons.archive_outlined,
+                  label: Lang.t('archived_customers'),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => ArchivedCustomersScreen(
+                              api: widget.api, me: me)),
+                    ).then((_) {
+                      if (mounted) setState(() => _refreshTick++);
+                    });
+                  },
+                ),
+                const SizedBox(height: 12),
+              ],
+              _moreButton(
+                icon: Icons.settings,
+                label: Lang.t('tab_settings'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  setState(() => _tab = me.isShopkeeper ? 2 : 1);
+                },
+              ),
+            ]),
+          ),
         ),
       ),
     );
@@ -395,6 +500,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _moreButton(
       {required IconData icon,
       required String label,
+      int badge = 0,
       required VoidCallback onTap}) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     return Material(
@@ -423,6 +529,20 @@ class _HomeScreenState extends State<HomeScreen> {
                   style: const TextStyle(
                       fontSize: 19, fontWeight: FontWeight.bold)),
             ),
+            if (badge > 0)
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.red,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text('$badge',
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold)),
+              ),
           ]),
         ),
       ),
@@ -663,10 +783,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
                       (
-                        icon: Icons.settings,
-                        label: Lang.t('tab_settings'),
+                        icon: Icons.more_horiz,
+                        label: Lang.t('tab_more'),
                         selected: _tab == 1,
-                        onTap: () => setState(() => _tab = 1),
+                        onTap: _showMore,
                       ),
                     ]),
       body: Column(children: [

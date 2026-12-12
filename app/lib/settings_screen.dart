@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'app_installer.dart';
 import 'backup_scheduler.dart';
+import 'biometric.dart';
 import 'certificate_screen.dart';
 import 'drive_backup.dart';
 import 'lang.dart';
@@ -70,6 +71,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // অটো রিমাইন্ডারের দিন (DateTime.weekday: সোম=1..রবি=7) ও সময়।
   Set<int> _remindDays = {5}; // ডিফল্ট: শুক্রবার
   String _remindTime = '09:00';
+  // ফিঙ্গারপ্রিন্ট আনলক — ডিভাইসে বায়োমেট্রিক থাকলেই সুইচ দেখায়।
+  bool _biometricAvailable = false;
+  bool _biometricEnabled = false;
   // নিজের দোকানসমূহ (শুধু দোকানদার) — চলতি দোকানের নাম/ঠিকানা/
   // ব্যাজ এখান থেকেই; প্রতিটা দোকান সম্পূর্ণ আলাদা।
   List<Shop> _shops = [];
@@ -103,6 +107,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } catch (_) {
       final shops = await LocalDb.shopsLocal();
       if (mounted) setState(() => _shops = shops);
+    }
+  }
+
+  Future<void> _loadBiometric() async {
+    final available = await BiometricUnlock.available();
+    final enabled = await BiometricUnlock.enabled();
+    if (mounted) {
+      setState(() {
+        _biometricAvailable = available;
+        _biometricEnabled = enabled;
+      });
+    }
+  }
+
+  /// ফিঙ্গারপ্রিন্ট আনলক চালু/বন্ধ — চালু করার সময় একবার
+  /// যাচাই করে নেয়, যাতে কাজ না করলে চালুই না হয়।
+  Future<void> _toggleBiometric(bool v) async {
+    if (v) {
+      final ok = await BiometricUnlock.authenticate();
+      if (!ok) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(Lang.t('biometric_failed'))));
+        }
+        return;
+      }
+    }
+    await BiometricUnlock.setEnabled(v);
+    if (mounted) {
+      setState(() => _biometricEnabled = v);
+      if (v) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(Lang.t('biometric_enabled_msg'))));
+      }
     }
   }
 
@@ -176,6 +214,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _photoUrl = widget.me.photoUrl;
     _loadPrefs();
     _loadShops();
+    _loadBiometric();
   }
 
   /// প্রোফাইল সংরক্ষণ — নাম (সবাই), দোকানের নাম + ঠিকানা (শুধু দোকানদার)।
@@ -664,6 +703,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             setState(() {});
           },
         ),
+        // ফিঙ্গারপ্রিন্ট / ফেস আনলক — ডিভাইসে বায়োমেট্রিক
+        // থাকলেই দেখায়; না থাকলে সুইচই নেই, অ্যাপ আটকায় না।
+        if (_biometricAvailable)
+          SwitchListTile(
+            secondary: const Icon(Icons.fingerprint, size: 28),
+            title: Text(Lang.t('biometric_title')),
+            subtitle: Text(Lang.t('biometric_sub')),
+            value: _biometricEnabled,
+            onChanged: _toggleBiometric,
+          ),
         // ৩. অ্যাকাউন্ট (প্রোফাইল + পিন বদলানো)
         const Divider(height: 32),
         _sectionTitle(Lang.t('profile_section')),

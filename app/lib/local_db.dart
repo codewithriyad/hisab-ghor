@@ -22,12 +22,12 @@ class LocalDb {
     final dir = await getDatabasesPath();
     _db = await openDatabase(
       p.join(dir, 'hisab_ghor.db'),
-      version: 9,
+      version: 10,
       onCreate: (db, _) async {
         await db.execute('''
           CREATE TABLE users(id TEXT PRIMARY KEY, name TEXT, phone TEXT,
             role TEXT, shopkeeper_id TEXT, shop_id TEXT, is_approved INTEGER DEFAULT 1, is_blocked INTEGER DEFAULT 0,
-            shop_name TEXT, shop_code TEXT, shop_address TEXT, address TEXT, pin_hash TEXT,
+            shop_name TEXT, shop_code TEXT, shop_address TEXT, address TEXT, pin_hash TEXT, is_archived INTEGER DEFAULT 0,
             is_verified INTEGER DEFAULT 0, verified_at TEXT, created_at TEXT, usage_streak_start TEXT, photo_url TEXT)''');
         await db.execute('''
           CREATE TABLE ledger(id TEXT PRIMARY KEY, customer_id TEXT,
@@ -56,6 +56,7 @@ class LocalDb {
       // v7 → v8: users টেবিলে প্রোফাইল ছবির URL-এর কলাম।
       // v8 → v9: একাধিক দোকান + কর্মচারী — users-এ shop_id/অনুমোদন,
       // ledger/expenses-এ shop_id, shops টেবিল, এন্ট্রি-দাতার নাম, TrxID।
+      // v9 → v10: কাস্টমার আর্কাইভ — users-এ is_archived।
       onUpgrade: (db, oldVersion, _) async {
         if (oldVersion < 2) {
           await db.execute('ALTER TABLE ledger ADD COLUMN payment_method TEXT');
@@ -83,6 +84,9 @@ class LocalDb {
         }
         if (oldVersion < 8) {
           await db.execute('ALTER TABLE users ADD COLUMN photo_url TEXT');
+        }
+        if (oldVersion < 10) {
+          await db.execute('ALTER TABLE users ADD COLUMN is_archived INTEGER DEFAULT 0');
         }
         if (oldVersion < 9) {
           await db.execute('ALTER TABLE users ADD COLUMN shop_id TEXT');
@@ -318,6 +322,45 @@ class LocalDb {
   static Future<void> dequeue(int id) async {
     final d = await db;
     await d.delete('queue', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// সিঙ্কের অপেক্ষায় থাকা এন্ট্রিগুলো — কোন কাস্টমার, কত
+  /// টাকা, বাকি/জমা, কখন দেওয়া। নাম ক্যাশের users থেকে মেলানো
+  /// হয় (payload-এ নাম না থাকলে)।
+  static Future<List<PendingSyncEntry>> pendingEntries() async {
+    final queue = await pendingQueue();
+    final users = await allUsers();
+    final names = {for (final u in users) u.id: u.name};
+    final out = <PendingSyncEntry>[];
+    for (final row in queue) {
+      Map<String, dynamic> payload = {};
+      try {
+        payload = jsonDecode(row['payload'] as String) as Map<String, dynamic>;
+      } catch (_) {}
+      // মোছার কিউতে শুধু এন্ট্রি id থাকে — ক্যাশ থেকে কাস্টমার/
+      // টাকা/ধরন মেলানো যায় কি না দেখো।
+      if ((payload['customer_id'] == null ||
+              '${payload['customer_id']}'.isEmpty) &&
+          payload['id'] != null) {
+        final d = await db;
+        final rows = await d.query('ledger',
+            where: 'id = ?', whereArgs: ['${payload['id']}'], limit: 1);
+        if (rows.isNotEmpty) {
+          payload = {
+            ...payload,
+            'customer_id': rows.first['customer_id'],
+            'customer_name': rows.first['customer_name'],
+            'type': rows.first['type'],
+            'amount': rows.first['amount'],
+            'date': rows.first['date'],
+            'note': rows.first['note'],
+          };
+        }
+      }
+      out.add(PendingSyncEntry.fromQueueRow(row, payload,
+          nameOf: (id) => names[id] ?? ''));
+    }
+    return out;
   }
 
   static Future<void> clearQueue() async {

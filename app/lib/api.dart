@@ -161,6 +161,20 @@ class ApiClient {
     await _req('PUT', '/auth/pin', {'old_pin': oldPin, 'new_pin': newPin});
   }
 
+  /// পিন ভুলে গেলে কোড পাঠানো — সার্ভার WhatsApp-এ আগে চেষ্টা
+  /// করে, না গেলে SMS-এ পাঠায়। নম্বর থাকুক বা না থাকুক, উত্তর
+  /// একই (অ্যাকাউন্ট আছে কি না বোঝা যায় না)।
+  Future<void> forgotPin(String phone) async {
+    await _req('POST', '/auth/forgot-pin', {'phone': phone});
+  }
+
+  /// কোড দিয়ে নতুন পিন — সফল হলে পুরনো টোকেন অকার্যকর হয়।
+  Future<void> resetPinWithCode(
+      String phone, String code, String newPin) async {
+    await _req('POST', '/auth/reset-pin-with-code',
+        {'phone': phone, 'code': code, 'new_pin': newPin});
+  }
+
   /// প্রোফাইল বদলানো (নাম / দোকানের নাম / দোকানের ঠিকানা)।
   Future<AppUser> updateProfile(Map<String, dynamic> body) async {
     final res = await _req('PUT', '/auth/profile', body);
@@ -350,10 +364,21 @@ class ApiClient {
     return (res['users'] as List).map((e) => AppUser.fromJson(e)).toList();
   }
 
-  Future<List<AppUser>> listCustomers() async {
-    final q = _shopQuery;
-    final res = await _req('GET', '/customers${q.isEmpty ? '' : '?$q'}');
+  Future<List<AppUser>> listCustomers({bool archived = false}) async {
+    final parts = [
+      if (_shopQuery.isNotEmpty) _shopQuery,
+      if (archived) 'archived=1',
+    ];
+    final res = await _req(
+        'GET', '/customers${parts.isEmpty ? '' : '?${parts.join('&')}'}');
     return (res['customers'] as List).map((e) => AppUser.fromJson(e)).toList();
+  }
+
+  /// কাস্টমার আর্কাইভ/ফেরত — শুধু দোকানদার (নিজের কাস্টমার)।
+  Future<AppUser> archiveCustomer(String id, bool archived) async {
+    final res = await _req('PUT', '/customers/$id/archive',
+        {'archived': archived});
+    return AppUser.fromJson(res['user']);
   }
 
   Future<AppUser> createUser(Map<String, dynamic> body) async {
@@ -419,6 +444,35 @@ class ApiClient {
 
   Future<void> deleteLedger(String id) async {
     await _req('DELETE', '/ledger/$id');
+  }
+
+  /// মুছে ফেলা এন্ট্রির তালিকা (soft delete) — চলতি দোকানের
+  /// (কাস্টমারের ক্ষেত্রে নিজের)। অধিকার সার্ভার যাচাই করে।
+  Future<List<LedgerEntry>> listDeletedLedger() async {
+    final parts = [
+      'deleted=1',
+      if (_shopQuery.isNotEmpty) _shopQuery,
+    ];
+    final res = await _req('GET', '/ledger?${parts.join('&')}');
+    return (res['entries'] as List).map((e) => LedgerEntry.fromJson(e)).toList();
+  }
+
+  /// মুছে ফেলা এন্ট্রি ফেরত আনা।
+  Future<void> restoreLedger(String id) async {
+    await _req('PUT', '/ledger/$id/restore');
+  }
+
+  /// মুছে ফেলা এন্ট্রি স্থায়ীভাবে মোছা — আর ফেরত আসবে না।
+  Future<void> deleteLedgerPermanent(String id) async {
+    await _req('DELETE', '/ledger/$id/permanent');
+  }
+
+  /// এন্ট্রির বদলের ইতিহাস — কে, কখন, আগের/নতুন মান।
+  Future<List<EntryHistory>> entryHistory(String entryId) async {
+    final res = await _req('GET', '/ledger/$entryId/history');
+    return (res['history'] as List)
+        .map((e) => EntryHistory.fromJson(e))
+        .toList();
   }
 
   /// খরচের খাতা (শুধু দোকানদার/মালিক) — চলতি দোকানের খরচ।

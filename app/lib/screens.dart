@@ -21,6 +21,7 @@ import 'responsive.dart';
 import 'score.dart';
 import 'sms_service.dart';
 import 'utils.dart';
+import 'v138_screens.dart';
 
 void snack(BuildContext c, String m) =>
     ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(m)));
@@ -119,6 +120,15 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
             const SizedBox(height: 8),
+            TextButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ForgotPinScreen(api: widget.api),
+                ),
+              ),
+              child: Text(Lang.t('forgot_pin'), style: const TextStyle(fontSize: 16)),
+            ),
             TextButton(
               onPressed: () => Navigator.push(
                 context,
@@ -786,6 +796,7 @@ class _LedgerViewState extends State<LedgerView> {
       await LocalDb.enqueue('ledger.delete', {'id': e.id});
     }
     await LocalDb.deleteLedgerLocal(e.id);
+    if (mounted) snack(context, Lang.t('entry_moved_to_deleted'));
     _load();
   }
 
@@ -1153,8 +1164,17 @@ class _LedgerViewState extends State<LedgerView> {
                           ),
                       ],
                     ),
-                    trailing: (_canEditEntry(e) || _canDeleteEntry(e))
-                        ? Row(mainAxisSize: MainAxisSize.min, children: [
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                            // এন্ট্রির ইতিহাস — বিবরণেই থাকে।
+                            if (!e.id.startsWith('local-'))
+                              IconButton(
+                                  icon: const Icon(Icons.history, size: 26),
+                                  tooltip: Lang.t('entry_history'),
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.all(6),
+                                  constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                                  onPressed: () =>
+                                      showEntryHistory(context, widget.api, e)),
                             if (_canEditEntry(e))
                               IconButton(
                                   icon: const Icon(Icons.edit, size: 26),
@@ -1172,8 +1192,7 @@ class _LedgerViewState extends State<LedgerView> {
                                   padding: const EdgeInsets.all(6),
                                   constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
                                   onPressed: () => _delete(e)),
-                          ])
-                        : null,
+                          ]),
               );
             },
           ),
@@ -2532,6 +2551,60 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
     }
   }
 
+  /// কাস্টমার আর্কাইভ — তালিকা থেকে সরে যাবে, হিসাব থাকবে।
+  /// বাকি থাকলে সতর্কবার্তা দেখায়।
+  Future<void> _archiveCustomer() async {
+    final cust = widget.customer;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        title: Text(Lang.t('archive_confirm_title'),
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Column(mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(
+                Lang.t('archive_confirm_body')
+                    .replaceAll('{name}', cust.name),
+                style: const TextStyle(fontSize: 16)),
+            if (_balance > 0) ...[
+              const SizedBox(height: 12),
+              Text(
+                  Lang.t('archive_due_warning')
+                      .replaceAll('{amount}', taka(_balance)),
+                  style: const TextStyle(
+                      fontSize: 16,
+                      color: Colors.red,
+                      fontWeight: FontWeight.bold)),
+            ],
+          ]),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: Text(Lang.t('cancel'),
+                  style: const TextStyle(fontSize: 16))),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(Lang.t('archive_customer'),
+                  style: const TextStyle(fontSize: 16))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await widget.api.archiveCustomer(cust.id, true);
+      if (mounted) {
+        snack(context, Lang.t('customer_archived'));
+        Navigator.pop(context);
+      }
+    } catch (e) {
+      if (mounted) snack(context, '$e'.replaceFirst('Exception: ', ''));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final cust = widget.customer;
@@ -2580,6 +2653,14 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
             tooltip: Lang.t('call_tooltip'),
             onPressed: () => _call(cust.phone),
           ),
+          // আর্কাইভ শুধু দোকানদার করতে পারেন।
+          if (widget.me.isShopkeeper)
+            IconButton(
+              iconSize: 28,
+              icon: const Icon(Icons.archive_outlined),
+              tooltip: Lang.t('archive_customer'),
+              onPressed: _archiveCustomer,
+            ),
           // রিমাইন্ডার শুধু দোকানদার পাঠাবেন — কর্মচারী নয়।
           if (_balance > 0 && !widget.me.isEmployee)
             IconButton(

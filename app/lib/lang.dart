@@ -1854,5 +1854,227 @@ class Lang {
       'bn': 'ঠিক আছে',
       'en': 'OK',
     },
+    // ----- v1.3.8: ফিঙ্গারপ্রিন্ট আনলক -----
+    'biometric_title': {
+      'bn': 'ফিঙ্গারপ্রিন্ট / ফেস আনলক',
+      'en': 'Fingerprint / Face unlock',
+    },
+    'biometric_sub': {
+      'bn': 'চালু থাকলে অ্যাপ খুললে ফিঙ্গারপ্রিন্ট বা মুখ দিয়ে খুলবে; পিনও ব্যবহার করা যাবে',
+      'en': 'When on, the app opens with fingerprint or face; PIN can still be used',
+    },
+    'biometric_reason': {
+      'bn': 'হিসাব ঘর খুলতে ফিঙ্গারপ্রিন্ট বা মুখ দেখান',
+      'en': 'Use fingerprint or face to open Hisab Ghor',
+    },
+    'biometric_unlock_title': {
+      'bn': 'অ্যাপ লক করা আছে',
+      'en': 'App is locked',
+    },
+    'biometric_unlock_body': {
+      'bn': 'ফিঙ্গারপ্রিন্ট বা মুখ দিয়ে খুলুন, অথবা পিন দিয়ে লগইন করুন',
+      'en': 'Unlock with fingerprint or face, or log in with your PIN',
+    },
+    'biometric_unlock_btn': {
+      'bn': 'ফিঙ্গারপ্রিন্ট দিয়ে খুলুন',
+      'en': 'Unlock with fingerprint',
+    },
+    'biometric_use_pin': {
+      'bn': 'পিন দিয়ে লগইন করুন',
+      'en': 'Log in with PIN',
+    },
+    'biometric_failed': {
+      'bn': 'খোলা যায়নি — আবার চেষ্টা করুন বা পিন ব্যবহার করুন',
+      'en': 'Could not unlock — try again or use your PIN',
+    },
+    'biometric_enabled_msg': {
+      'bn': 'ফিঙ্গারপ্রিন্ট আনলক চালু হয়েছে',
+      'en': 'Fingerprint unlock is on',
+    },
+    // ----- v1.3.8: পিন ভুলে গেলে -----
+    'forgot_pin': {
+      'bn': 'পিন ভুলে গেছেন?',
+      'en': 'Forgot your PIN?',
+    },
+    'forgot_pin_title': {
+      'bn': 'পিন ফিরে পান',
+      'en': 'Recover your PIN',
+    },
+    'forgot_pin_body': {
+      'bn': 'আপনার মোবাইল নম্বর দিন — ৬ অঙ্কের কোড WhatsApp-এ, না গেলে SMS-এ পাঠানো হবে',
+      'en': 'Enter your mobile number — a 6-digit code will be sent on WhatsApp, or by SMS if that fails',
+    },
+    'forgot_pin_send': {
+      'bn': 'কোড পাঠান',
+      'en': 'Send code',
+    },
+    'forgot_pin_sent': {
+      'bn': 'নম্বরটি ঠিক থাকলে কোড পাঠানো হয়েছে — WhatsApp বা SMS-এ দেখুন',
+      'en': 'If the number is correct, a code has been sent — check WhatsApp or SMS',
+    },
+    'forgot_pin_code': {
+      'bn': '৬ অঙ্কের কোড',
+      'en': '6-digit code',
+    },
+    'forgot_pin_new': {
+      'bn': 'নতুন পিন (৪ সংখ্যা)',
+      'en': 'New PIN (4 digits)',
+    },
+    'forgot_pin_reset': {
+      'bn': 'নতুন পিন সেট করুন',
+      'en': 'Set new PIN',
+    },
+    'forgot_pin_done': {
+      'bn': 'পিন বদলে গেছে — নতুন পিন দিয়ে লগইন করুন',
+      'en': 'PIN changed — log in with your new PIN',
+    },
+    'forgot_pin_resend': {
+      'bn': 'আবার কোড পাঠান',
+      'en': 'Send code again',
+    },
+    // ----- v1.3.8: মুছে ফেলা এন্ট্রি -----
+    'deleted_entries': {
+      'bn': 'মুছে ফেলা এন্ট্রি',
+      'en': 'Deleted entries',
+    },
+    'deleted_entries_empty': {
+      'bn': 'মুছে ফেলা কোনো এন্ট্রি নেই',
+      'en': 'No deleted entries',
+    },
+    'deleted_entries_sub': {
+      'bn': 'মুছে ফেলা এন্ট্রি এখানে থাকে — ফেরত আনা যায়, স্থায়ীভাবেও মোছা যায়',
+      'en': 'Deleted entries stay here — restore them or delete them permanently',
+    },
+    'entry_restore': {
+      'bn': 'ফেরত আনুন',
+      'en': 'Restore',
+    },
+    'entry_restored': {
+      'bn': 'এন্ট্রি ফেরত আনা হয়েছে',
+      'en': 'Entry restored',
+    },
+    'entry_delete_permanent': {
+      'bn': 'স্থায়ীভাবে মুছুন',
+      'en': 'Delete permanently',
+    },
+    'entry_delete_permanent_title': {
+      'bn': 'স্থায়ীভাবে মুছবেন?',
+      'en': 'Delete permanently?',
+    },
+    'entry_delete_permanent_body': {
+      'bn': 'এই এন্ট্রি আর ফেরত আনা যাবে না।',
+      'en': 'This entry can never be restored.',
+    },
+    'entry_deleted_permanent': {
+      'bn': 'এন্ট্রি স্থায়ীভাবে মোছা হয়েছে',
+      'en': 'Entry deleted permanently',
+    },
+    'entry_moved_to_deleted': {
+      'bn': 'এন্ট্রি মুছে ফেলা তালিকায় গেছে — দরকার হলে ফেরত আনা যাবে',
+      'en': 'Entry moved to deleted list — it can be restored if needed',
+    },
+    // ----- v1.3.8: এন্ট্রির ইতিহাস -----
+    'entry_history': {
+      'bn': 'এন্ট্রির ইতিহাস',
+      'en': 'Entry history',
+    },
+    'entry_history_empty': {
+      'bn': 'এই এন্ট্রির কোনো বদলের ইতিহাস নেই',
+      'en': 'No change history for this entry',
+    },
+    'history_edit': {
+      'bn': 'বদলানো হয়েছে',
+      'en': 'Edited',
+    },
+    'history_delete': {
+      'bn': 'মুছে ফেলা হয়েছে',
+      'en': 'Deleted',
+    },
+    'history_restore': {
+      'bn': 'ফেরত আনা হয়েছে',
+      'en': 'Restored',
+    },
+    'history_by': {
+      'bn': '{name} করেছেন',
+      'en': 'by {name}',
+    },
+    'history_before': {
+      'bn': 'আগে: {value}',
+      'en': 'Before: {value}',
+    },
+    'history_after': {
+      'bn': 'পরে: {value}',
+      'en': 'After: {value}',
+    },
+    // ----- v1.3.8: অফলাইন অপেক্ষমাণ -----
+    'pending_sync_list': {
+      'bn': 'অফলাইন অপেক্ষমাণ এন্ট্রি',
+      'en': 'Pending offline entries',
+    },
+    'pending_sync_empty': {
+      'bn': 'অপেক্ষমাণ কোনো এন্ট্রি নেই — সব সিঙ্ক হয়ে গেছে',
+      'en': 'No pending entries — everything is synced',
+    },
+    'pending_sync_sub': {
+      'bn': 'ইন্টারনেট এলে সিঙ্ক করলেই এগুলো সার্ভারে যাবে',
+      'en': 'These will go to the server when you sync with internet',
+    },
+    'pending_sync_count': {
+      'bn': '{count}টি এন্ট্রি অপেক্ষমাণ',
+      'en': '{count} entry(ies) pending',
+    },
+    'pending_op_create': {
+      'bn': 'নতুন এন্ট্রি',
+      'en': 'New entry',
+    },
+    'pending_op_update': {
+      'bn': 'এন্ট্রি বদলানো',
+      'en': 'Entry edit',
+    },
+    'pending_op_delete': {
+      'bn': 'এন্ট্রি মোছা',
+      'en': 'Entry delete',
+    },
+    'pending_when': {
+      'bn': 'দেওয়া হয়েছে: {time}',
+      'en': 'Given: {time}',
+    },
+    // ----- v1.3.8: কাস্টমার আর্কাইভ -----
+    'archived_customers': {
+      'bn': 'আর্কাইভ কাস্টমার',
+      'en': 'Archived customers',
+    },
+    'archived_customers_empty': {
+      'bn': 'আর্কাইভ করা কোনো কাস্টমার নেই',
+      'en': 'No archived customers',
+    },
+    'archive_customer': {
+      'bn': 'আর্কাইভ করুন',
+      'en': 'Archive',
+    },
+    'archive_confirm_title': {
+      'bn': 'কাস্টমার আর্কাইভ করবেন?',
+      'en': 'Archive this customer?',
+    },
+    'archive_confirm_body': {
+      'bn': '{name} তালিকা থেকে সরে যাবেন, কিন্তু হিসাব/ডাটা সব থাকবে। পরে ফেরত আনা যাবে।',
+      'en': '{name} will leave the list, but all records stay. You can bring them back later.',
+    },
+    'archive_due_warning': {
+      'bn': 'সাবধান: এই কাস্টমারের {amount} বাকি আছে!',
+      'en': 'Careful: this customer still owes {amount}!',
+    },
+    'customer_archived': {
+      'bn': 'কাস্টমার আর্কাইভ করা হয়েছে',
+      'en': 'Customer archived',
+    },
+    'customer_unarchived': {
+      'bn': 'কাস্টমার তালিকায় ফেরত আনা হয়েছে',
+      'en': 'Customer brought back to the list',
+    },
+    'unarchive_customer': {
+      'bn': 'তালিকায় ফেরত আনুন',
+      'en': 'Bring back to list',
+    },
   };
 }
