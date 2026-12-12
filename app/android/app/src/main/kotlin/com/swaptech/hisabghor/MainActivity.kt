@@ -37,6 +37,8 @@ class MainActivity : FlutterFragmentActivity() {
     private val contactsChannelName = "hisabghor/contacts"
     private val contactPickRequestCode = 9003
     private var pendingContactResult: MethodChannel.Result? = null
+    private val contactsPermRequestCode = 9004
+    private var pendingContactsListResult: MethodChannel.Result? = null
     private val permRequestCode = 9001
     private val genericPermRequestCode = 9002
     private var pendingPermResult: MethodChannel.Result? = null
@@ -253,9 +255,55 @@ class MainActivity : FlutterFragmentActivity() {
                             }
                         }
                     }
+                    // সব কন্টাক্টের তালিকা — একসাথে অনেক কাস্টমার
+                    // যোগের জন্য। এখানে READ_CONTACTS অনুমতি লাগে;
+                    // না থাকলে সিস্টেমের কাছে চাওয়া হয়, না দিলে
+                    // ফাঁকা তালিকা ফেরে (অ্যাপ আটকায় না)।
+                    "listContacts" -> {
+                        if (hasPermission(Manifest.permission.READ_CONTACTS)) {
+                            result.success(queryAllContacts())
+                        } else if (pendingContactsListResult != null) {
+                            result.success(emptyList<Map<String, String>>())
+                        } else {
+                            pendingContactsListResult = result
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.READ_CONTACTS),
+                                contactsPermRequestCode
+                            )
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    /// ফোনের সব কন্টাক্টের নাম + নম্বর (Phone টেবিল থেকে)।
+    /// পরিষ্কার/ছাঁটাই Dart-এর দিকে হয়।
+    private fun queryAllContacts(): List<Map<String, String>> {
+        val out = mutableListOf<Map<String, String>>()
+        try {
+            contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                ),
+                null, null,
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(0) ?: ""
+                    val phone = cursor.getString(1) ?: ""
+                    if (phone.isNotEmpty()) {
+                        out.add(mapOf("name" to name, "phone" to phone))
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            return emptyList()
+        }
+        return out
     }
 
     @Deprecated("Deprecated in Java")
@@ -316,6 +364,14 @@ class MainActivity : FlutterFragmentActivity() {
                 grantResults.all { it == PackageManager.PERMISSION_GRANTED }
             pendingGenericPermResult?.success(granted)
             pendingGenericPermResult = null
+        } else if (requestCode == contactsPermRequestCode) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+            pendingContactsListResult?.success(
+                if (granted) queryAllContacts()
+                else emptyList<Map<String, String>>()
+            )
+            pendingContactsListResult = null
         }
     }
 
