@@ -210,6 +210,16 @@ async function initDb() {
     );
     CREATE INDEX IF NOT EXISTS idx_entry_history_entry ON entry_history(entry_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_entry_history_customer ON entry_history(customer_id, created_at DESC);
+    -- v1.4.0: দোকানদারের নিজের নোট — শুধু নিজের অ্যাকাউন্টে,
+    -- অন্য কেউ (মালিকও নয়) API দিয়ে দেখতে পায় না।
+    CREATE TABLE IF NOT EXISTS user_notes (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      body TEXT NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT now(),
+      updated_at TIMESTAMPTZ DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS idx_user_notes_user ON user_notes(user_id, updated_at DESC);
   `);
   // role CHECK-এ 'employee' যোগ (কর্মচারী) — পুরনো constraint-এর
   // নাম যাই হোক, role নিয়ে থাকা CHECK খুঁজে বদলে দাও। ইতিমধ্যে
@@ -476,6 +486,13 @@ const expenseJson = (e) => ({
   note: e.note || '', category: e.category || '',
   date: e.date instanceof Date ? e.date.toISOString().slice(0, 10) : e.date,
   created_at: e.created_at instanceof Date ? e.created_at.toISOString() : e.created_at,
+});
+
+// নিজের নোট — শুধু মালিক নিজেই পায়।
+const noteJson = (n) => ({
+  id: n.id, body: n.body,
+  created_at: n.created_at instanceof Date ? n.created_at.toISOString() : (n.created_at || null),
+  updated_at: n.updated_at instanceof Date ? n.updated_at.toISOString() : (n.updated_at || null),
 });
 
 // কাস্টমারের জমা অনুরোধ — কাস্টমার নিজের অবস্থা দেখে, দোকানদার
@@ -943,6 +960,26 @@ app.post('/api/auth/register', async (req, res) => {
     shop = await shopByCode(code);
     if (!shop) return res.status(400).json({ error: 'দোকান কোডটি সঠিক নয় — দোকানদারের কাছ থেকে সঠিক কোড নিয়ে আবার চেষ্টা করুন' });
   }
+  // অফলাইন সিঙ্ক (v1.4.0): নম্বর আগে থেকে থাকলে, আর সেই
+  // অ্যাকাউন্ট একই দোকানের কাস্টমার হলে, নতুন অ্যাকাউন্ট না
+  // বানিয়ে সেইটাই ফেরত যায় — অফলাইন এন্ট্রিগুলো সেখানেই
+  // যাবে, ডাটা হারাবে না। অন্যের নম্বর হলে 409-ই থাকে।
+  if (req.body?.offline_sync === true && role === 'customer') {
+    const { rows: existing } = await pool.query(
+      'SELECT * FROM users WHERE phone=$1', [String(phone).trim()]);
+    if (existing.length) {
+      const ex = existing[0];
+      const sameShop = boundShop
+        ? ex.shop_id === boundShop.id
+        : ex.shopkeeper_id === ownerId;
+      if (ex.role === 'customer' && ex.shopkeeper_id === ownerId && sameShop) {
+        return res.json({ user: userJson(await loadUser(ex.id)), existing: true });
+      }
+      return res.status(409).json({
+        error: 'এই মোবাইল নম্বরে অন্য অ্যাকাউন্ট আছে — অফলাইন কাস্টমার সার্ভারে ওঠেনি, নম্বর যাচাই করুন',
+      });
+    }
+  }
   const client = await pool.connect();
   try {
     const hash = await bcrypt.hash(String(pin), 10);
@@ -1306,6 +1343,26 @@ app.post('/api/users', auth, requireRole('root', 'shopkeeper'), async (req, res)
       boundShop = await firstShopOf(ownerId);
     }
   }
+  // অফলাইন সিঙ্ক (v1.4.0): নম্বর আগে থেকে থাকলে, আর সেই
+  // অ্যাকাউন্ট একই দোকানের কাস্টমার হলে, নতুন অ্যাকাউন্ট না
+  // বানিয়ে সেইটাই ফেরত যায় — অফলাইন এন্ট্রিগুলো সেখানেই
+  // যাবে, ডাটা হারাবে না। অন্যের নম্বর হলে 409-ই থাকে।
+  if (req.body?.offline_sync === true && role === 'customer') {
+    const { rows: existing } = await pool.query(
+      'SELECT * FROM users WHERE phone=$1', [String(phone).trim()]);
+    if (existing.length) {
+      const ex = existing[0];
+      const sameShop = boundShop
+        ? ex.shop_id === boundShop.id
+        : ex.shopkeeper_id === ownerId;
+      if (ex.role === 'customer' && ex.shopkeeper_id === ownerId && sameShop) {
+        return res.json({ user: userJson(await loadUser(ex.id)), existing: true });
+      }
+      return res.status(409).json({
+        error: 'এই মোবাইল নম্বরে অন্য অ্যাকাউন্ট আছে — অফলাইন কাস্টমার সার্ভারে ওঠেনি, নম্বর যাচাই করুন',
+      });
+    }
+  }
   const client = await pool.connect();
   try {
     const hash = await bcrypt.hash(String(pin), 10);
@@ -1352,10 +1409,90 @@ app.put('/api/users/:id', auth, async (req, res) => {
   const allowed = req.user.role === 'root' ||
     (req.user.role === 'shopkeeper' && t.role === 'customer' && t.shopkeeper_id === req.user.id);
   if (!allowed) return res.status(403).json({ error: 'এডিটের অধিকার নেই' });
+  const cleanPhone = phone ? String(phone).trim() : null;
+  if (cleanPhone && !/^01[3-9]\d{8}$/.test(cleanPhone)) {
+    return res.status(400).json({ error: 'ঠিকঠাক মোবাইল নম্বর দিন (01 দিয়ে শুরু, ১১ সংখ্যা)' });
+  }
+  try {
+    const { rows } = await pool.query(
+      `UPDATE users SET name=COALESCE($1,name), phone=COALESCE($2,phone) WHERE id=$3 RETURNING id`,
+      [name || null, cleanPhone, req.params.id]);
+    res.json({ user: userJson(await loadUser(rows[0].id)) });
+  } catch (e) {
+    if (e.code === '23505') return res.status(409).json({ error: 'এই মোবাইল নম্বরে অ্যাকাউন্ট আছে' });
+    throw e;
+  }
+});
+
+// কাস্টমারের নম্বর বদলানো (v1.4.0) — শুধু দোকানদার (নিজের
+// কাস্টমার) বা root। পুরনো হিসাব সব নতুন নম্বরেই থাকে
+// (হিসাব অ্যাকাউন্টের সাথে বাঁধা, নম্বরের সাথে নয়)।
+// নতুন নম্বর অন্য কারো হলে বাধা। নম্বর বদলালে কাস্টমারের
+// পুরনো টোকেন অকার্যকর — নতুন নম্বরে আবার লগইন করতে হবে।
+app.put('/api/customers/:id/phone', auth, requireRole('root', 'shopkeeper'), async (req, res) => {
+  const phone = String(req.body?.phone || '').trim();
+  if (!/^01[3-9]\d{8}$/.test(phone)) {
+    return res.status(400).json({ error: 'ঠিকঠাক মোবাইল নম্বর দিন (01 দিয়ে শুরু, ১১ সংখ্যা)' });
+  }
+  const { rows: target } = await pool.query(
+    `SELECT * FROM users WHERE id=$1 AND role='customer'`, [req.params.id]);
+  if (!target.length) return res.status(404).json({ error: 'কাস্টমার পাওয়া যায়নি' });
+  if (req.user.role !== 'root' && target[0].shopkeeper_id !== req.user.id) {
+    return res.status(403).json({ error: 'এই কাস্টমার আপনার দোকানের নয়' });
+  }
+  if (target[0].phone === phone) {
+    return res.json({ user: userJson(await loadUser(req.params.id)) });
+  }
+  try {
+    await pool.query(
+      'UPDATE users SET phone=$1, token_version = token_version + 1 WHERE id=$2',
+      [phone, req.params.id]);
+  } catch (e) {
+    if (e.code === '23505') {
+      return res.status(409).json({ error: 'এই মোবাইল নম্বরে অন্য অ্যাকাউন্ট আছে — নম্বর বদলানো যায়নি' });
+    }
+    throw e;
+  }
+  res.json({ user: userJson(await loadUser(req.params.id)) });
+});
+
+// ---------- আমার নোট (v1.4.0) ----------
+// শুধু নিজের নোট — প্রতিটা রুটে user_id = নিজের id বাধ্যতামূলক,
+// অন্যের নোট দেখা/বদলানো/মোছার কোনো পথ নেই।
+app.get('/api/notes', auth, async (req, res) => {
   const { rows } = await pool.query(
-    `UPDATE users SET name=COALESCE($1,name), phone=COALESCE($2,phone) WHERE id=$3 RETURNING id`,
-    [name || null, phone ? String(phone).trim() : null, req.params.id]);
-  res.json({ user: userJson(await loadUser(rows[0].id)) });
+    'SELECT * FROM user_notes WHERE user_id=$1 ORDER BY updated_at DESC, created_at DESC',
+    [req.user.id]);
+  res.json({ notes: rows.map(noteJson) });
+});
+
+app.post('/api/notes', auth, async (req, res) => {
+  const body = String(req.body?.body || '').trim();
+  if (!body) return res.status(400).json({ error: 'নোট লিখুন' });
+  if (body.length > 5000) return res.status(400).json({ error: 'নোট অনেক বড়' });
+  const { rows } = await pool.query(
+    'INSERT INTO user_notes(user_id, body) VALUES($1,$2) RETURNING *',
+    [req.user.id, body]);
+  res.status(201).json({ note: noteJson(rows[0]) });
+});
+
+app.put('/api/notes/:id', auth, async (req, res) => {
+  const body = String(req.body?.body || '').trim();
+  if (!body) return res.status(400).json({ error: 'নোট লিখুন' });
+  if (body.length > 5000) return res.status(400).json({ error: 'নোট অনেক বড়' });
+  const { rows } = await pool.query(
+    'UPDATE user_notes SET body=$1, updated_at=now() WHERE id=$2 AND user_id=$3 RETURNING *',
+    [body, req.params.id, req.user.id]);
+  if (!rows.length) return res.status(404).json({ error: 'নোট পাওয়া যায়নি' });
+  res.json({ note: noteJson(rows[0]) });
+});
+
+app.delete('/api/notes/:id', auth, async (req, res) => {
+  const r = await pool.query(
+    'DELETE FROM user_notes WHERE id=$1 AND user_id=$2',
+    [req.params.id, req.user.id]);
+  if (!r.rowCount) return res.status(404).json({ error: 'নোট পাওয়া যায়নি' });
+  res.json({ ok: true });
 });
 
 app.delete('/api/users/:id', auth, requireRole('root'), async (req, res) => {
@@ -2638,11 +2775,16 @@ app.get('/api/backup/export', auth, async (req, res) => {
       shops = (await pool.query('SELECT * FROM shops WHERE id=$1', [req.user.shop_id])).rows;
     }
   }
+  // নিজের নোটও নিজের ব্যাকআপে যায় (শুধু নিজেরগুলোই)।
+  const notes = (await pool.query(
+    'SELECT * FROM user_notes WHERE user_id=$1 ORDER BY updated_at DESC',
+    [req.user.id])).rows;
   res.json({
     app: 'hisab-ghor', owner_phone: req.user.phone, owner_role: req.user.role,
     created_at: new Date().toISOString(),
     users: users.map(userJson), shops: shops.map(shopJson),
     entries: entries.map(entryJson),
+    notes: notes.map(noteJson),
   });
 });
 
@@ -2662,6 +2804,19 @@ app.post('/api/backup/import', auth, async (req, res) => {
        ON CONFLICT DO NOTHING`,
       [cid, e.type, Number(e.amount), e.date, e.note || '', req.user.id]);
     imported++;
+  }
+  // নিজের নোট রিস্টোর — একই লেখা আগে থেকে থাকলে আবার নয়।
+  const notes = Array.isArray(req.body?.notes) ? req.body.notes : [];
+  for (const n of notes) {
+    const body = String(n?.body || '').trim();
+    if (!body || body.length > 5000) continue;
+    const { rows: dup } = await pool.query(
+      'SELECT 1 FROM user_notes WHERE user_id=$1 AND body=$2',
+      [req.user.id, body]);
+    if (dup.length) continue;
+    await pool.query(
+      'INSERT INTO user_notes(user_id, body) VALUES($1,$2)',
+      [req.user.id, body]);
   }
   res.json({ ok: true, imported, skipped });
 });
