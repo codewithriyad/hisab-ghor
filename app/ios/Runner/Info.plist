@@ -32,6 +32,8 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>অ্যাপ ফিঙ্গারপ্রিন্ট/মুখ দিয়ে খুলতে Face ID লাগে। Face ID is used to unlock the app with your face.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>পেমেন্টের প্রমাণের ছবি, প্রোফাইল ছবি আর QR কার্ড স্ক্যান করতে ক্যামেরা লাগে। Camera is needed for payment proof photos, profile photos and QR card scanning.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
