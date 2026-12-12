@@ -752,22 +752,24 @@ async function tryWhatsApp(cfg, phone, message) {
   }
 }
 
-// MRAM bulk SMS — সাধারণ bulk SMS API ধরন। মালিক প্যানেলে পুরো
-// endpoint URL বসাবেন ধরে নিয়ে নমনীয়ভাবে বানানো: URL-এ
-// {api_key}/{sender}/{number}/{message} placeholder থাকলে
-// সেগুলো বসিয়ে GET; না থাকলে query প্যারামিটার যোগ করে GET;
-// তাতেও না গেলে POST JSON {api_key, sender, number, message}।
-// (MRAM-এর আসল API ধরন অনুযায়ী মালিক URL সাজিয়ে দিলেই চলবে।)
+// MRAM bulk SMS — আসল API (Karvio-তে চলমান সেটিং থেকে নেওয়া,
+// ২০২৬-১২-১৩): GET https://sms.mram.com.bd/smsapi?api_key=
+// {api_key}&type={sms_type}&contacts={number}&senderid=
+// {sender_id}&msg={message}&label=transactional
+// ইংরেজি বার্তায় type=text। URL প্যানেলের সেটিংসে বসানো থাকে,
+// মালিক চাইলে বদলাতে পারেন; placeholder বসিয়ে GET হয়।
 async function tryMramSms(cfg, phone, message) {
   if (!cfg.mram_api_url || !cfg.mram_api_key) return false;
   const sender = cfg.mram_sender_id || '';
   const num = '880' + phone.replace(/^0/, '');
   const url = cfg.mram_api_url;
   try {
-    if (/\{(api_key|sender|number|message)\}/.test(url)) {
+    if (/\{(api_key|sender|sender_id|sms_type|number|message)\}/.test(url)) {
       const filled = url
         .replaceAll('{api_key}', encodeURIComponent(cfg.mram_api_key))
+        .replaceAll('{sender_id}', encodeURIComponent(sender))
         .replaceAll('{sender}', encodeURIComponent(sender))
+        .replaceAll('{sms_type}', 'text')
         .replaceAll('{number}', encodeURIComponent(num))
         .replaceAll('{message}', encodeURIComponent(message));
       const r = await fetch(filled, { signal: AbortSignal.timeout(10000) });
