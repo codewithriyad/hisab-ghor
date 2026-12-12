@@ -38,7 +38,7 @@ final _customer = AppUser(
 /// সার্ভার ছাড়া চলা ফেক API — হোম যেসব কল করে শুধু সেগুলো।
 class _FakeApi extends ApiClient {
   @override
-  Future<List<AppUser>> listCustomers() async => [_customer];
+  Future<List<AppUser>> listCustomers({bool archived = false}) async => [_customer];
   @override
   Future<List<AppUser>> listUsers() async => [_customer];
   @override
@@ -134,6 +134,9 @@ void main() {
     expect(find.text('সেটিংস'), findsOneWidget);
     // সিঙ্ক/লগআউট প্যানেলে নয়।
     expect(find.text('লগআউট'), findsNothing);
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pump(const Duration(milliseconds: 100));
     expect(tester.takeException(), isNull);
   });
 
@@ -151,14 +154,18 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('সেটিংস'), findsOneWidget);
     expect(find.text('খরচের খাতা'), findsNothing);
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pump(const Duration(milliseconds: 100));
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('কাস্টমার: হোম/রিপোর্ট/সেটিংস বারে, উপরে সিঙ্ক+লগআউট',
+  testWidgets('কাস্টমার: হোম/রিপোর্ট/আরও বারে, উপরে সিঙ্ক+লগআউট',
       (tester) async {
     await tester.pumpWidget(_home(_customer));
     await tester.pump(const Duration(milliseconds: 400));
-    for (final label in ['হোম', 'রিপোর্ট', 'সেটিংস']) {
+    // v1.3.8: সেটিংস "আরও" প্যানেলে গেছে (নতুন অপশনগুলোর সাথে)।
+    for (final label in ['হোম', 'রিপোর্ট', 'আরও']) {
       expect(find.text(label), findsOneWidget, reason: 'বারে $label থাকবে');
     }
     expect(find.byIcon(Icons.sync), findsOneWidget);
@@ -183,6 +190,9 @@ void main() {
       if (find.text('সিঙ্ক সম্পন্ন').evaluate().isNotEmpty) break;
     }
     expect(find.text('সিঙ্ক সম্পন্ন'), findsWidgets);
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pump(const Duration(milliseconds: 100));
     expect(tester.takeException(), isNull);
   });
 

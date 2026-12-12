@@ -136,7 +136,7 @@ final _expenses = <Expense>[
 /// ফেক ডাটা ফেরায়; বাকি সব আসল ক্লায়েন্টের মতোই (ডাকা হয় না)।
 class _FakeApi extends ApiClient {
   @override
-  Future<List<AppUser>> listCustomers() async => [_cust1, _cust2, _cust3];
+  Future<List<AppUser>> listCustomers({bool archived = false}) async => [_cust1, _cust2, _cust3];
 
   @override
   Future<List<LedgerEntry>> listLedger({String? customerId}) async =>
