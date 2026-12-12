@@ -17,11 +17,13 @@ import 'local_db.dart';
 import 'manage_screens.dart';
 import 'models.dart';
 import 'notify_service.dart';
+import 'privacy_screen.dart';
 import 'profile_photo.dart';
 import 'responsive.dart';
 import 'sms_service.dart';
 import 'update_check.dart';
 import 'utils.dart';
+import 'v140_screens.dart';
 
 /// সেটিংস: সার্ভার URL, অটো-ব্যাকআপ (রাত ১২টা), Google Drive ব্যাকআপ,
 /// এক্সপোর্ট/ইমপোর্ট। ব্যাকআপের মালিকানা এখানে বাংলায় পরিষ্কার করে লেখা।
@@ -713,6 +715,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: _biometricEnabled,
             onChanged: _toggleBiometric,
           ),
+        // গোপনীয়তা পর্দা — অন্য অ্যাপে গেলে হিসাবের স্ক্রিন
+        // ঢাকা থাকে (ডিফল্ট চালু)।
+        ValueListenableBuilder<bool>(
+          valueListenable: PrivacyScreen.enabledNotifier,
+          builder: (context, enabled, _) => SwitchListTile(
+            secondary: const Icon(Icons.visibility_off, size: 28),
+            title: Text(Lang.t('privacy_screen')),
+            subtitle: Text(Lang.t('privacy_screen_sub')),
+            value: enabled,
+            onChanged: (v) => PrivacyScreen.setEnabled(v),
+          ),
+        ),
         // ৩. অ্যাকাউন্ট (প্রোফাইল + পিন বদলানো)
         const Divider(height: 32),
         _sectionTitle(Lang.t('profile_section')),
@@ -1080,6 +1094,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: _checkingUpdate
               ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white))
               : Text(Lang.t('check_update'), style: const TextStyle(fontSize: 16)),
+        ),
+        // সাহায্য গাইড — ভিডিও + ধাপে ধাপে লেখা।
+        ListTile(
+          leading: const Icon(Icons.help_outline),
+          title: Text(Lang.t('help_guide')),
+          subtitle: Text(Lang.t('help_sub')),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const HelpScreen()),
+          ),
         ),
         // পারমিশন — ফোনের সেটিংস থেকে অ্যাপের অনুমতি বদলান।
         ListTile(

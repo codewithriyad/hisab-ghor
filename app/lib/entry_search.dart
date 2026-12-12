@@ -78,6 +78,34 @@ class ContactPicker {
       return null;
     }
   }
+
+  /// ফোনের সব কন্টাক্ট (নাম + নম্বর) — একসাথে অনেক কাস্টমার
+  /// যোগের জন্য। এখানে READ_CONTACTS অনুমতি লাগে (সিস্টেম
+  /// চাইবে); অনুমতি না দিলে/ব্যর্থ হলে ফাঁকা তালিকা।
+  /// নম্বর পরিষ্কার করা (01...), ঠিকঠাক মোবাইল না হলে বাদ,
+  /// একই নম্বর একবারই।
+  static Future<List<({String name, String phone})>> listAll() async {
+    if (!supported) return [];
+    try {
+      final res = await _channel.invokeMethod<List>('listContacts');
+      if (res == null) return [];
+      final seen = <String>{};
+      final out = <({String name, String phone})>[];
+      for (final item in res) {
+        if (item is! Map) continue;
+        final phone = normalizeBdPhone('${item['phone'] ?? ''}');
+        if (!RegExp(r'^01[3-9]\d{8}$').hasMatch(phone)) continue;
+        if (!seen.add(phone)) continue;
+        var name = '${item['name'] ?? ''}'.trim();
+        if (name.isEmpty) name = phone;
+        out.add((name: name, phone: phone));
+      }
+      out.sort((a, b) => a.name.compareTo(b.name));
+      return out;
+    } catch (_) {
+      return [];
+    }
+  }
 }
 
 /// সব কাস্টমারের এন্ট্রি একসাথে খোঁজা (দোকানদার/কর্মচারী) —

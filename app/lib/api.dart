@@ -579,6 +579,69 @@ class ApiClient {
   Future<void> importToServer(Map<String, dynamic> data) async {
     await _req('POST', '/backup/import', data);
   }
+
+  // ----- আমার নোট (শুধু নিজের — অন্য কেউ দেখতে পায় না) -----
+
+  Future<List<UserNote>> listNotes() async {
+    final res = await _req('GET', '/notes');
+    return (res['notes'] as List).map((e) => UserNote.fromJson(e)).toList();
+  }
+
+  Future<UserNote> createNote(String body) async {
+    final res = await _req('POST', '/notes', {'body': body});
+    return UserNote.fromJson(res['note']);
+  }
+
+  Future<UserNote> updateNote(String id, String body) async {
+    final res = await _req('PUT', '/notes/$id', {'body': body});
+    return UserNote.fromJson(res['note']);
+  }
+
+  Future<void> deleteNote(String id) async {
+    await _req('DELETE', '/notes/$id');
+  }
+
+  /// কাস্টমারের নম্বর বদলানো — পুরনো হিসাব সব নতুন নম্বরেই
+  /// থাকে। নতুন নম্বর অন্য কারো হলে সার্ভার বাধা দেয় (409)।
+  Future<AppUser> changeCustomerPhone(String id, String phone) async {
+    final res = await _req('PUT', '/customers/$id/phone', {'phone': phone});
+    return AppUser.fromJson(res['user']);
+  }
+}
+
+/// অফলাইনে নতুন কাস্টমার — ফোনে অস্থায়ী আইডি দিয়ে জমা থাকে,
+/// কিউয়ে customer.create যায়; ইন্টারনেট এলে সিঙ্কে সার্ভারে
+/// ওঠে আর অস্থায়ী আইডি বদলে আসল আইডি বসে (এন্ট্রিসহ)।
+Future<AppUser> queueOfflineCustomer(
+  ApiClient api,
+  AppUser me, {
+  required String name,
+  required String phone,
+  required String pin,
+}) async {
+  final localId = 'local-cust-${DateTime.now().millisecondsSinceEpoch}';
+  final cust = AppUser(
+    id: localId,
+    name: name,
+    phone: phone,
+    role: 'customer',
+    shopkeeperId: me.id,
+    shopId: api.currentShopId,
+  );
+  await LocalDb.insertUserLocal(cust);
+  await LocalDb.enqueue('customer.create', {
+    'local_id': localId,
+    'name': name,
+    'phone': phone,
+    'pin': pin,
+    'role': 'customer',
+    'shopkeeper_id': me.id,
+    if (api.currentShopId != null) 'shop_id': api.currentShopId,
+    // সার্ভারকে জানানো: নম্বর আগে থেকে থাকলে (একই দোকানের
+    // কাস্টমার হলে) সেই অ্যাকাউন্টেই হিসাব যাবে, ডাটা হারাবে না।
+    'offline_sync': true,
+  });
+  return cust;
 }
 
 /// সিঙ্ক: সার্ভার থেকে টানা + কিউয়ে জমা অপারেশন পাঠানো।
@@ -588,14 +651,59 @@ class SyncService {
   SyncService(this.api);
 
   Future<String> sync(AppUser me) async {
-    // 1) কিউ পাঠাও — অফলাইনে জমা এন্ট্রি সার্ভারে যাবে।
+    // 1) কিউ পাঠাও — অফলাইনে জমা কাস্টমার/এন্ট্রি/নোট সার্ভারে যাবে।
+    // অফলাইন কাস্টমার সার্ভারে উঠলে অস্থায়ী আইডি → আসল আইডির
+    // ম্যাপ থাকে, যাতে তার পরের এন্ট্রিগুলো ঠিক অ্যাকাউন্টে যায়।
     final queue = await LocalDb.pendingQueue();
     var remaining = 0;
+    final idMap = <String, String>{};
+    String remap(String id) => idMap[id] ?? id;
     for (final row in queue) {
       final payload = jsonDecode(row['payload'] as String) as Map<String, dynamic>;
+      // আগের কাস্টমার/নোট সিঙ্কে আইডি বদলে থাকলে payload-এও বসাও।
+      if (payload['customer_id'] is String) {
+        payload['customer_id'] = remap(payload['customer_id'] as String);
+      }
+      if (payload['id'] is String) {
+        payload['id'] = remap(payload['id'] as String);
+      }
       final entryId = payload['id'] as String? ?? '';
       try {
         switch (row['op']) {
+          case 'customer.create':
+            final localId = payload['local_id'] as String? ?? '';
+            // নম্বর আগে থেকে থাকলে সার্ভার একই দোকানের কাস্টমার
+            // হলে সেই অ্যাকাউন্টটাই ফেরায় (existing) — এন্ট্রি
+            // সেখানেই যাবে, ডাটা হারাবে না। অন্যের নম্বর হলে
+            // 409 আসে, কাজটা কিউয়েই থেকে যায় (pending দেখায়)।
+            final created = await api.createUser(payload);
+            if (localId.isNotEmpty) {
+              idMap[localId] = created.id;
+              await LocalDb.remapCustomerId(localId, created);
+            }
+            break;
+          case 'note.create':
+            final localId = payload['local_id'] as String? ?? '';
+            final created = await api.createNote('${payload['body'] ?? ''}');
+            if (localId.isNotEmpty) {
+              idMap[localId] = created.id;
+              await LocalDb.remapNoteId(me.id, localId, created);
+            }
+            break;
+          case 'note.update':
+            if (entryId.startsWith('local-note-')) {
+              final created = await api.createNote('${payload['body'] ?? ''}');
+              idMap[entryId] = created.id;
+              await LocalDb.remapNoteId(me.id, entryId, created);
+            } else {
+              await api.updateNote(entryId, '${payload['body'] ?? ''}');
+            }
+            break;
+          case 'note.delete':
+            if (!entryId.startsWith('local-note-')) {
+              await api.deleteNote(entryId);
+            }
+            break;
           case 'ledger.create':
             final created = await api.createLedger(payload);
             await LocalDb.deleteLedgerLocal(payload['local_id'] as String? ?? '');

@@ -114,6 +114,31 @@ class AppUser {
         photoUrl: photoUrl,
       );
 
+  /// শুধু ফোন নম্বর বদলে নতুন কপি (নম্বর বদলানোর পর)।
+  AppUser copyWithPhone(String phone) => AppUser(
+        id: id,
+        name: name,
+        phone: phone,
+        role: role,
+        shopkeeperId: shopkeeperId,
+        shopId: shopId,
+        isApproved: isApproved,
+        isArchived: isArchived,
+        isBlocked: isBlocked,
+        shopName: shopName,
+        shopCode: shopCode,
+        shopAddress: shopAddress,
+        address: address,
+        isVerified: isVerified,
+        verifiedAt: verifiedAt,
+        createdAt: createdAt,
+        usageStreakStart: usageStreakStart,
+        photoUrl: photoUrl,
+      );
+
+  /// অফলাইনে যোগ করা কাস্টমার — এখনো সার্ভারে ওঠেনি।
+  bool get isLocalOnly => id.startsWith('local-cust-');
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
@@ -605,6 +630,10 @@ class PendingSyncEntry {
   String get opLabel => Lang.t(switch (op) {
         'ledger.update' => 'pending_op_update',
         'ledger.delete' => 'pending_op_delete',
+        'customer.create' => 'pending_op_customer',
+        'note.create' => 'pending_op_note_create',
+        'note.update' => 'pending_op_note_update',
+        'note.delete' => 'pending_op_note_delete',
         _ => 'pending_op_create',
       });
 
@@ -617,7 +646,11 @@ class PendingSyncEntry {
     String Function(String customerId)? nameOf,
   }) {
     final customerId = '${payload['customer_id'] ?? ''}';
-    var name = '${payload['customer_name'] ?? ''}';
+    var name = '${payload['customer_name'] ?? payload['name'] ?? ''}';
+    // নোটের কিউতে নোটের লেখাটাই নামের জায়গায় দেখায়।
+    if (name.isEmpty && payload['body'] != null) {
+      name = '${payload['body']}';
+    }
     if (name.isEmpty && nameOf != null && customerId.isNotEmpty) {
       name = nameOf(customerId);
     }
@@ -633,4 +666,37 @@ class PendingSyncEntry {
       queuedAt: '${row['created_at'] ?? ''}',
     );
   }
+}
+
+
+/// দোকানদারের নিজের নোট (v1.4.0) — শুধু নিজের অ্যাকাউন্টে
+/// থাকে, অন্য কেউ দেখতে পায় না। অফলাইনে ফোনের ক্যাশে থাকে,
+/// ইন্টারনেট এলে সিঙ্ক হয়।
+class UserNote {
+  final String id; // সার্ভার id বা লোকাল temp id (local-note-...)
+  final String body;
+  final String? updatedAt;
+  final bool pendingSync;
+
+  const UserNote({
+    required this.id,
+    required this.body,
+    this.updatedAt,
+    this.pendingSync = false,
+  });
+
+  bool get isLocalOnly => id.startsWith('local-note-');
+
+  factory UserNote.fromJson(Map<String, dynamic> j) => UserNote(
+        id: '${j['id']}',
+        body: '${j['body'] ?? ''}',
+        updatedAt: j['updated_at']?.toString(),
+        pendingSync: j['pending_sync'] == 1 || j['pending_sync'] == true,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'body': body,
+        'updated_at': updatedAt,
+      };
 }

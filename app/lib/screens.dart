@@ -22,6 +22,7 @@ import 'score.dart';
 import 'sms_service.dart';
 import 'utils.dart';
 import 'v138_screens.dart';
+import 'v140_screens.dart';
 
 void snack(BuildContext c, String m) =>
     ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(m)));
@@ -322,6 +323,23 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
   // নতুন এন্ট্রিতেই ছবি দেওয়া যায়; এডিটে ছবি বদলানো যায় না।
   XFile? proofImage;
   var saved = false;
+  // ওজনের হিসাব (বাকিতে) + ভাংতি হিসাব (ক্যাশ জমায়)।
+  final weightQtyCtrl = TextEditingController();
+  final weightRateCtrl = TextEditingController();
+  final givenCtrl = TextEditingController();
+  var weightUnit = 'kg';
+  var weightOpen = false;
+  var changeOpen = false;
+  double? parseNum(String v) =>
+      double.tryParse(normalizeDigits(v).trim());
+  void applyWeight() {
+    final qty = parseNum(weightQtyCtrl.text);
+    final rate = parseNum(weightRateCtrl.text);
+    if (qty == null || rate == null || qty <= 0 || rate <= 0) return;
+    final total = weightAmount(qty, weightUnit, rate);
+    amountCtrl.text =
+        total % 1 == 0 ? total.toStringAsFixed(0) : total.toStringAsFixed(2);
+  }
   await showDialog(
     context: context,
     builder: (c) => StatefulBuilder(builder: (c, setS) => AlertDialog(
@@ -417,7 +435,145 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
                 controller: amountCtrl,
                 keyboardType: TextInputType.number,
                 decoration: InputDecoration(labelText: Lang.t('amount'), border: const OutlineInputBorder(), prefixText: '৳ '),
+                onChanged: (_) => setS(() {}),
               ),
+              // ওজন দিয়ে হিসাব — শুধু বাকিতে। পরিমাণ আর দর
+              // দিলেই টাকা অঙ্কের ঘরে বসে; নোটে বিবরণ থাকে।
+              if (type == 'baki') ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => setS(() => weightOpen = !weightOpen),
+                    icon: Icon(weightOpen
+                        ? Icons.expand_less
+                        : Icons.scale),
+                    label: Text(Lang.t('weight_calc'),
+                        style: const TextStyle(fontSize: 16)),
+                  ),
+                ),
+                if (weightOpen) ...[
+                  Row(children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextField(
+                        controller: weightQtyCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: InputDecoration(
+                            labelText: Lang.t('weight_qty'),
+                            border: const OutlineInputBorder()),
+                        onChanged: (_) => setS(applyWeight),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: DropdownButtonFormField<String>(
+                        initialValue: weightUnit,
+                        decoration: const InputDecoration(
+                            border: OutlineInputBorder()),
+                        items: [
+                          DropdownMenuItem(
+                              value: 'kg',
+                              child: Text(Lang.t('unit_kg'))),
+                          DropdownMenuItem(
+                              value: 'g',
+                              child: Text(Lang.t('unit_gram'))),
+                          DropdownMenuItem(
+                              value: 'l',
+                              child: Text(Lang.t('unit_litre'))),
+                          DropdownMenuItem(
+                              value: 'ml',
+                              child: Text(Lang.t('unit_ml'))),
+                        ],
+                        onChanged: (v) => setS(() {
+                          weightUnit = v ?? 'kg';
+                          applyWeight();
+                        }),
+                      ),
+                    ),
+                  ]),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: weightRateCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true),
+                    decoration: InputDecoration(
+                        labelText: Lang.t('weight_rate'),
+                        border: const OutlineInputBorder(),
+                        prefixText: '৳ '),
+                    onChanged: (_) => setS(applyWeight),
+                  ),
+                ],
+              ],
+              // ভাংতি হিসাব — শুধু ক্যাশ জমায়। কাস্টমার কত
+              // টাকার নোট দিলেন দিলেই ফেরত কত দেখায়।
+              if (type == 'joma' && method == 'cash') ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => setS(() => changeOpen = !changeOpen),
+                    icon: Icon(changeOpen
+                        ? Icons.expand_less
+                        : Icons.payments),
+                    label: Text(Lang.t('change_calc'),
+                        style: const TextStyle(fontSize: 16)),
+                  ),
+                ),
+                if (changeOpen) ...[
+                  TextField(
+                    controller: givenCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                        labelText: Lang.t('change_given'),
+                        border: const OutlineInputBorder(),
+                        prefixText: '৳ '),
+                    onChanged: (_) => setS(() {}),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, children: [
+                    for (final note in [100, 200, 500, 1000])
+                      ChoiceChip(
+                        label: Text(taka(note),
+                            style: const TextStyle(fontSize: 15)),
+                        selected: parseNum(givenCtrl.text) == note,
+                        onSelected: (_) => setS(() {
+                          givenCtrl.text = '$note';
+                        }),
+                      ),
+                  ]),
+                  Builder(builder: (_) {
+                    final amount = parseNum(amountCtrl.text);
+                    final given = parseNum(givenCtrl.text);
+                    if (amount == null || given == null) {
+                      return const SizedBox.shrink();
+                    }
+                    final change = changeDue(amount, given);
+                    final text = change > 0
+                        ? Lang.t('change_return')
+                            .replaceAll('{amount}', taka(change))
+                        : change < 0
+                            ? Lang.t('change_short')
+                                .replaceAll('{amount}', taka(-change))
+                            : Lang.t('change_exact');
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(text,
+                            style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                                color: change < 0
+                                    ? Colors.red
+                                    : Colors.green)),
+                      ),
+                    );
+                  }),
+                ],
+              ],
               const SizedBox(height: 12),
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -443,17 +599,30 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
             TextButton(onPressed: () => Navigator.pop(c), child: Text(Lang.t('cancel'), style: const TextStyle(fontSize: 16))),
             FilledButton(
               onPressed: () async {
-                final amount = double.tryParse(amountCtrl.text.trim());
+                final amount = parseNum(amountCtrl.text);
                 if (amount == null || amount <= 0) {
                   snack(c, Lang.t('enter_amount'));
                   return;
+                }
+                // ওজনে হিসাব হলে বিবরণ নোটে থাকে।
+                var finalNote = noteCtrl.text.trim();
+                if (type == 'baki' && weightOpen) {
+                  final qty = parseNum(weightQtyCtrl.text);
+                  final rate = parseNum(weightRateCtrl.text);
+                  if (qty != null && rate != null && qty > 0 && rate > 0) {
+                    final detail = weightNote(qty, weightUnit, rate);
+                    if (!finalNote.contains(detail)) {
+                      finalNote =
+                          finalNote.isEmpty ? detail : '$finalNote — $detail';
+                    }
+                  }
                 }
                 final body = {
                   'customer_id': customer.id,
                   'type': type,
                   'amount': amount,
                   'date': isoDate(date),
-                  'note': noteCtrl.text.trim(),
+                  'note': finalNote,
                   if (type == 'joma') 'payment_method': method,
                 };
                 // পেমেন্টের ছবি — শুধু বিকাশ/নগদ জমায় সার্ভারে যায়।
@@ -466,6 +635,11 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
                   }
                 }
                 try {
+                  // অফলাইন কাস্টমার এখনো সার্ভারে নেই — এন্ট্রি
+                  // কিউতেই যাবে, কাস্টমার উঠলে সাথে যাবে।
+                  if (customer.isLocalOnly) {
+                    throw Exception('local-customer');
+                  }
                   if (existing == null) {
                     final created = await api.createLedger(body);
                     await LocalDb.insertLedgerLocal(created);
@@ -481,7 +655,7 @@ Future<bool> showEntryDialog(BuildContext context, ApiClient api, AppUser me,
                     id: localId, customerId: customer.id, customerName: customer.name,
                     shopId: existing?.shopId ?? customer.shopId,
                     type: type, amount: amount, date: isoDate(date),
-                    note: noteCtrl.text.trim(),
+                    note: finalNote,
                     createdBy: existing?.createdBy ?? me.id,
                     createdByName: existing?.createdByName ?? me.name,
                     pendingSync: true,
@@ -761,6 +935,8 @@ class _LedgerViewState extends State<LedgerView> {
   Future<void> _load() async {
     final local = await LocalDb.ledgerFor(widget.me, customerId: widget.customer.id);
     if (mounted) setState(() { _entries = local; _loading = false; });
+    // অফলাইন কাস্টমার সার্ভারে নেই — ক্যাশই হিসাব।
+    if (widget.customer.isLocalOnly) return;
     try {
       final fromServer = await widget.api.listLedger(customerId: widget.customer.id);
       // শুধু এই কাস্টমারের ক্যাশ বদলাও — সবার ক্যাশ মুছলে তালিকায়
@@ -797,6 +973,76 @@ class _LedgerViewState extends State<LedgerView> {
     }
     await LocalDb.deleteLedgerLocal(e.id);
     if (mounted) snack(context, Lang.t('entry_moved_to_deleted'));
+    _load();
+  }
+
+  /// একই এন্ট্রি এক চাপে আবার — একই ধরন, অঙ্ক, নোট নিয়ে
+  /// আজকের তারিখে নতুন এন্ট্রি (নিশ্চিতকরণসহ)।
+  Future<void> _repeatEntry(LedgerEntry e) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        title: Text(Lang.t('repeat_entry_title'),
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Text(
+            Lang.t('repeat_entry_body')
+                .replaceAll(
+                    '{type}', e.isBaki ? Lang.t('baki') : Lang.t('joma'))
+                .replaceAll('{amount}', taka(e.amount))
+                .replaceAll(
+                    '{note}', e.note.isEmpty ? '' : '\n${e.note}'),
+            style: const TextStyle(fontSize: 16),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: Text(Lang.t('cancel'),
+                  style: const TextStyle(fontSize: 16))),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(Lang.t('repeat_entry'),
+                  style: const TextStyle(fontSize: 16))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final body = {
+      'customer_id': widget.customer.id,
+      'type': e.type,
+      'amount': e.amount,
+      'date': isoDate(DateTime.now()),
+      'note': e.note,
+      if (e.type == 'joma' && e.paymentMethod != null)
+        'payment_method': e.paymentMethod,
+    };
+    try {
+      if (widget.customer.isLocalOnly) throw Exception('local-customer');
+      final created = await widget.api.createLedger(body);
+      await LocalDb.insertLedgerLocal(created);
+    } catch (_) {
+      final localId = 'local-${DateTime.now().millisecondsSinceEpoch}';
+      await LocalDb.insertLedgerLocal(LedgerEntry(
+        id: localId,
+        customerId: widget.customer.id,
+        customerName: widget.customer.name,
+        shopId: e.shopId ?? widget.customer.shopId,
+        type: e.type,
+        amount: e.amount,
+        date: isoDate(DateTime.now()),
+        note: e.note,
+        createdBy: widget.me.id,
+        createdByName: widget.me.name,
+        pendingSync: true,
+        paymentMethod: e.type == 'joma' ? e.paymentMethod : null,
+      ));
+      await LocalDb.enqueue(
+          'ledger.create', {...body, 'local_id': localId, 'id': localId});
+    }
+    if (mounted) snack(context, Lang.t('repeat_entry_done'));
     _load();
   }
 
@@ -1165,6 +1411,14 @@ class _LedgerViewState extends State<LedgerView> {
                       ],
                     ),
                     trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                            // একই এন্ট্রি এক চাপে আবার।
+                            IconButton(
+                                icon: const Icon(Icons.replay, size: 26),
+                                tooltip: Lang.t('repeat_entry'),
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.all(6),
+                                constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
+                                onPressed: () => _repeatEntry(e)),
                             // এন্ট্রির ইতিহাস — বিবরণেই থাকে।
                             if (!e.id.startsWith('local-'))
                               IconButton(
@@ -1172,7 +1426,7 @@ class _LedgerViewState extends State<LedgerView> {
                                   tooltip: Lang.t('entry_history'),
                                   visualDensity: VisualDensity.compact,
                                   padding: const EdgeInsets.all(6),
-                                  constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                                  constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
                                   onPressed: () =>
                                       showEntryHistory(context, widget.api, e)),
                             if (_canEditEntry(e))
@@ -1304,6 +1558,7 @@ Future<void> showReceiptDialog(BuildContext context, {
       .replaceAll('{name}', customer.name)
       .replaceAll('{amount}', taka(amount))
       .replaceAll('{method}', methodLabel)
+      .replaceAll('{words}', takaInWords(amount))
       .replaceAll('{date}', bnDate(date))
       .replaceAll(
           '{balance}', taka(balanceAfter < 0 ? -balanceAfter : balanceAfter));
@@ -1336,6 +1591,11 @@ Future<void> showReceiptDialog(BuildContext context, {
           const SizedBox(height: 6),
           Text(Lang.t('receipt_amount').replaceAll('{amount}', taka(amount)),
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          Text(
+              Lang.t('amount_in_words')
+                  .replaceAll('{words}', takaInWords(amount)),
+              style: const TextStyle(fontSize: 16)),
           const SizedBox(height: 6),
           Text(Lang.t('receipt_method').replaceAll('{method}', methodLabel),
               style: const TextStyle(fontSize: 16)),
@@ -1649,6 +1909,16 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
     try {
       list = await widget.api.listCustomers();
       await LocalDb.saveUsers(list);
+      // অফলাইনে যোগ করা কাস্টমার (সিঙ্ক বাকি) তালিকায় থাকবে —
+      // সার্ভারের তালিকায় সে এখনো নেই বলে হারিয়ে যাবে না।
+      final cached = await LocalDb.customersFor(widget.me,
+          shopId: widget.api.currentShopId);
+      final serverPhones = list.map((c) => c.phone).toSet();
+      for (final c in cached) {
+        if (c.isLocalOnly && !serverPhones.contains(c.phone)) {
+          list = [...list, c];
+        }
+      }
     } catch (_) {
       list = await LocalDb.customersFor(widget.me,
           shopId: widget.api.currentShopId);
@@ -1841,6 +2111,31 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
                 ),
                 const SizedBox(height: 12),
               ],
+              // একসাথে অনেক কাস্টমার — কন্টাক্ট থেকে বেছে বা
+              // তালিকা বসিয়ে।
+              OutlinedButton.icon(
+                onPressed: () async {
+                  Navigator.pop(c, false);
+                  final added = await Navigator.push<bool>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => BulkAddCustomersScreen(
+                        api: widget.api,
+                        me: widget.me,
+                        existingPhones:
+                            _customers.map((cu) => cu.phone).toSet(),
+                      ),
+                    ),
+                  );
+                  if (added == true) _load();
+                },
+                icon: const Icon(Icons.group_add),
+                label: Text(Lang.t('bulk_add_customers'),
+                    style: const TextStyle(fontSize: 16)),
+                style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 12)),
+              ),
+              const SizedBox(height: 12),
               TextField(controller: nameCtrl, decoration: InputDecoration(labelText: Lang.t('name'), border: const OutlineInputBorder())),
               const SizedBox(height: 12),
               TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: Lang.t('mobile_number'), border: const OutlineInputBorder())),
@@ -1856,14 +2151,31 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
       ),
     );
     if (ok != true) return;
+    final name = nameCtrl.text.trim();
+    final phone = normalizeBdPhone(phoneCtrl.text.trim());
+    final pin = pinCtrl.text.trim();
+    if (name.isEmpty ||
+        !RegExp(r'^01[3-9]\d{8}$').hasMatch(phone) ||
+        pin.length != 4) {
+      snack(context, Lang.t('fill_name_phone_pin'));
+      return;
+    }
     try {
       await widget.api.createUser({
-        'name': nameCtrl.text.trim(), 'phone': phoneCtrl.text.trim(),
-        'pin': pinCtrl.text.trim(), 'role': 'customer', 'shopkeeper_id': widget.me.id,
+        'name': name, 'phone': phone,
+        'pin': pin, 'role': 'customer', 'shopkeeper_id': widget.me.id,
       });
       snack(context, Lang.t('customer_created'));
-    } catch (e) {
-      snack(context, Lang.t('customer_create_failed').replaceAll('{error}', '$e'));
+    } on ApiException catch (e) {
+      // সার্ভার বাধা দিয়েছে (যেমন নম্বর আগে থেকে আছে) —
+      // সেটা লুকানো হবে না।
+      snack(context, e.message);
+    } catch (_) {
+      // ইন্টারনেট নেই — কাস্টমার ফোনে জমা থাকবে, এন্ট্রিও
+      // দেওয়া যাবে; ইন্টারনেট এলেই সার্ভারে উঠে যাবে।
+      await queueOfflineCustomer(widget.api, widget.me,
+          name: name, phone: phone, pin: pin);
+      snack(context, Lang.t('customer_created_offline'));
     }
     _load();
   }
@@ -2403,6 +2715,9 @@ class _ShopkeeperHomeState extends State<ShopkeeperHome> {
         // থাকলে; বাকি বা অগ্রিম থাকলে কখনো নয়।
         if (showPaidOffBadge(t, _hasTx.contains(cust.id)))
           _tileChip(Lang.t('paid_off'), Colors.green),
+        // অফলাইনে যোগ করা — সার্ভারে ওঠা বাকি।
+        if (cust.isLocalOnly)
+          _tileChip(Lang.t('customer_pending_sync'), Colors.orange),
       ],
     );
     final phone = InkWell(
@@ -2516,6 +2831,8 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
   double _balance = 0;
   bool _hasTx = false;
   CustomerScore? _score;
+  // নম্বর বদলালে পর্দার কাস্টমারও সাথে সাথে বদলায়।
+  late AppUser _cust = widget.customer;
 
   @override
   void initState() {
@@ -2526,10 +2843,10 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
   Future<void> _load() async {
     List<LedgerEntry> entries;
     try {
-      entries = await widget.api.listLedger(customerId: widget.customer.id);
+      if (_cust.isLocalOnly) throw Exception('local-customer');
+      entries = await widget.api.listLedger(customerId: _cust.id);
     } catch (_) {
-      entries =
-          await LocalDb.ledgerFor(widget.me, customerId: widget.customer.id);
+      entries = await LocalDb.ledgerFor(widget.me, customerId: _cust.id);
     }
     if (!mounted) return;
     setState(() {
@@ -2551,10 +2868,76 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
     }
   }
 
+  /// কাস্টমারের নম্বর বদলানো — পুরনো হিসাব সব নতুন
+  /// নম্বরেই থাকবে; নতুন নম্বর অন্য কারো হলে সার্ভার বাধা দেয়।
+  Future<void> _changePhone() async {
+    if (_cust.isLocalOnly) {
+      snack(context, Lang.t('sync_first'));
+      return;
+    }
+    final ctrl = TextEditingController(text: _cust.phone);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        title: Text(Lang.t('change_phone_title'),
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(Lang.t('change_phone_body'),
+                  style: const TextStyle(fontSize: 16)),
+              const SizedBox(height: 16),
+              TextField(
+                controller: ctrl,
+                keyboardType: TextInputType.phone,
+                decoration: InputDecoration(
+                    labelText: Lang.t('new_mobile_number'),
+                    border: const OutlineInputBorder()),
+              ),
+            ]),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: Text(Lang.t('cancel'),
+                  style: const TextStyle(fontSize: 16))),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(Lang.t('change_phone'),
+                  style: const TextStyle(fontSize: 16))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final phone = normalizeBdPhone(ctrl.text.trim());
+    if (!RegExp(r'^01[3-9]\d{8}$').hasMatch(phone)) {
+      if (mounted) snack(context, Lang.t('phone_invalid'));
+      return;
+    }
+    try {
+      final updated =
+          await widget.api.changeCustomerPhone(_cust.id, phone);
+      await LocalDb.insertUserLocal(updated);
+      if (mounted) {
+        setState(() => _cust = updated);
+        snack(context, Lang.t('phone_changed'));
+      }
+    } catch (e) {
+      if (mounted) snack(context, '$e'.replaceFirst('Exception: ', ''));
+    }
+  }
+
   /// কাস্টমার আর্কাইভ — তালিকা থেকে সরে যাবে, হিসাব থাকবে।
   /// বাকি থাকলে সতর্কবার্তা দেখায়।
   Future<void> _archiveCustomer() async {
-    final cust = widget.customer;
+    final cust = _cust;
+    if (cust.isLocalOnly) {
+      snack(context, Lang.t('sync_first'));
+      return;
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
@@ -2607,7 +2990,7 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cust = widget.customer;
+    final cust = _cust;
     final sc = _score;
     final scoreColor = sc == null
         ? Colors.grey
@@ -2653,6 +3036,14 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
             tooltip: Lang.t('call_tooltip'),
             onPressed: () => _call(cust.phone),
           ),
+          // নম্বর বদলানো শুধু দোকানদার করতে পারেন।
+          if (widget.me.isShopkeeper)
+            IconButton(
+              iconSize: 28,
+              icon: const Icon(Icons.phone_android),
+              tooltip: Lang.t('change_phone'),
+              onPressed: _changePhone,
+            ),
           // আর্কাইভ শুধু দোকানদার করতে পারেন।
           if (widget.me.isShopkeeper)
             IconButton(

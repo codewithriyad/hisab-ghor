@@ -22,7 +22,7 @@ class LocalDb {
     final dir = await getDatabasesPath();
     _db = await openDatabase(
       p.join(dir, 'hisab_ghor.db'),
-      version: 10,
+      version: 11,
       onCreate: (db, _) async {
         await db.execute('''
           CREATE TABLE users(id TEXT PRIMARY KEY, name TEXT, phone TEXT,
@@ -46,6 +46,9 @@ class LocalDb {
           CREATE TABLE shops(id TEXT PRIMARY KEY, owner_id TEXT, name TEXT,
             address TEXT, code TEXT, is_verified INTEGER DEFAULT 0,
             verified_at TEXT, usage_streak_start TEXT, created_at TEXT)''');
+        await db.execute('''
+          CREATE TABLE notes(id TEXT PRIMARY KEY, user_id TEXT, body TEXT,
+            updated_at TEXT, pending_sync INTEGER DEFAULT 0)''');
       },
       // v1 → v2: লেজারে জমার মাধ্যমের কলাম + খরচের খাতার টেবিল।
       // v2 → v3: users টেবিলে দোকানের ঠিকানার কলাম।
@@ -57,6 +60,7 @@ class LocalDb {
       // v8 → v9: একাধিক দোকান + কর্মচারী — users-এ shop_id/অনুমোদন,
       // ledger/expenses-এ shop_id, shops টেবিল, এন্ট্রি-দাতার নাম, TrxID।
       // v9 → v10: কাস্টমার আর্কাইভ — users-এ is_archived।
+      // v10 → v11: আমার নোট — notes টেবিল (অফলাইন ক্যাশ)।
       onUpgrade: (db, oldVersion, _) async {
         if (oldVersion < 2) {
           await db.execute('ALTER TABLE ledger ADD COLUMN payment_method TEXT');
@@ -87,6 +91,11 @@ class LocalDb {
         }
         if (oldVersion < 10) {
           await db.execute('ALTER TABLE users ADD COLUMN is_archived INTEGER DEFAULT 0');
+        }
+        if (oldVersion < 11) {
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, user_id TEXT,
+              body TEXT, updated_at TEXT, pending_sync INTEGER DEFAULT 0)''');
         }
         if (oldVersion < 9) {
           await db.execute('ALTER TABLE users ADD COLUMN shop_id TEXT');
@@ -361,6 +370,105 @@ class LocalDb {
           nameOf: (id) => names[id] ?? ''));
     }
     return out;
+  }
+
+  /// একজন ইউজার ক্যাশে বসাও (অফলাইনে যোগ করা কাস্টমার)।
+  static Future<void> insertUserLocal(AppUser u) async {
+    final d = await db;
+    await d.insert('users', {...u.toDb(), 'pin_hash': ''},
+        conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  static Future<void> deleteUserLocal(String id) async {
+    final d = await db;
+    await d.delete('users', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// অফলাইন কাস্টমার সার্ভারে উঠলে অস্থায়ী আইডি বদলে আসল
+  /// আইডি বসাও — ক্যাশের ইউজার, তার সব এন্ট্রি, আর কিউয়ে
+  /// থাকা বাকি কাজের payload-এও। ডাটা একটাও হারাবে না।
+  static Future<void> remapCustomerId(String localId, AppUser real) async {
+    final d = await db;
+    await d.transaction((txn) async {
+      await txn.delete('users', where: 'id = ?', whereArgs: [localId]);
+      await txn.insert('users', {...real.toDb(), 'pin_hash': ''},
+          conflictAlgorithm: ConflictAlgorithm.replace);
+      await txn.update('ledger', {'customer_id': real.id},
+          where: 'customer_id = ?', whereArgs: [localId]);
+      final rows = await txn.query('queue');
+      for (final row in rows) {
+        final payload = row['payload'] as String;
+        if (!payload.contains(localId)) continue;
+        await txn.update(
+            'queue', {'payload': payload.replaceAll(localId, real.id)},
+            where: 'id = ?', whereArgs: [row['id']]);
+      }
+    });
+  }
+
+  // ----- আমার নোট (অফলাইন ক্যাশ) -----
+
+  static Future<List<UserNote>> notesLocal(String userId) async {
+    final d = await db;
+    final rows = await d.query('notes',
+        where: 'user_id = ?', whereArgs: [userId],
+        orderBy: 'updated_at DESC, rowid DESC');
+    return rows.map((m) => UserNote.fromJson({
+          'id': m['id'], 'body': m['body'],
+          'updated_at': m['updated_at'],
+          'pending_sync': m['pending_sync'],
+        })).toList();
+  }
+
+  /// সার্ভারের নোট দিয়ে ক্যাশ বদলাও — সিঙ্ক বাকি (pending)
+  /// নোট ছোঁয়া হয় না, ওগুলো কিউ দিয়ে যাবে।
+  static Future<void> replaceNotes(String userId, List<UserNote> notes) async {
+    final d = await db;
+    await d.transaction((txn) async {
+      await txn.delete('notes',
+          where: 'user_id = ? AND pending_sync = 0', whereArgs: [userId]);
+      for (final n in notes) {
+        await txn.insert('notes', {
+          'id': n.id, 'user_id': userId, 'body': n.body,
+          'updated_at': n.updatedAt, 'pending_sync': 0,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
+
+  static Future<void> insertNoteLocal(String userId, UserNote n) async {
+    final d = await db;
+    await d.insert('notes', {
+      'id': n.id, 'user_id': userId, 'body': n.body,
+      'updated_at': n.updatedAt ?? DateTime.now().toIso8601String(),
+      'pending_sync': n.pendingSync ? 1 : 0,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  static Future<void> deleteNoteLocal(String id) async {
+    final d = await db;
+    await d.delete('notes', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// অফলাইন নোট সার্ভারে উঠলে অস্থায়ী আইডি বদলে আসল আইডি।
+  static Future<void> remapNoteId(
+      String userId, String localId, UserNote real) async {
+    final d = await db;
+    await d.transaction((txn) async {
+      await txn.delete('notes', where: 'id = ?', whereArgs: [localId]);
+      await txn.insert('notes', {
+        'id': real.id, 'user_id': userId, 'body': real.body,
+        'updated_at': real.updatedAt, 'pending_sync': 0,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      final rows = await txn.query('queue');
+      for (final row in rows) {
+        final payload = row['payload'] as String;
+        if (!payload.contains(localId)) continue;
+        await txn.update(
+            'queue', {'payload': payload.replaceAll(localId, real.id)},
+            where: 'id = ?', whereArgs: [row['id']]);
+      }
+    });
   }
 
   static Future<void> clearQueue() async {

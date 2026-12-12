@@ -1223,12 +1223,12 @@ class Lang {
       'en': 'Close',
     },
     'receipt_share_text': {
-      'bn': 'জমার রসিদ — {shop}\nকাস্টমার: {name}\nজমা: {amount} ({method})\nতারিখ: {date}\nজমার পরের বাকি: {balance}',
-      'en': 'Payment receipt — {shop}\nCustomer: {name}\nPaid: {amount} ({method})\nDate: {date}\nBalance after payment: {balance}',
+      'bn': 'জমার রসিদ — {shop}\nকাস্টমার: {name}\nজমা: {amount} ({method})\nকথায়: {words}\nতারিখ: {date}\nজমার পরের বাকি: {balance}',
+      'en': 'Payment receipt — {shop}\nCustomer: {name}\nPaid: {amount} ({method})\nIn words: {words}\nDate: {date}\nBalance after payment: {balance}',
     },
     'receipt_share_text_advance': {
-      'bn': 'জমার রসিদ — {shop}\nকাস্টমার: {name}\nজমা: {amount} ({method})\nতারিখ: {date}\nজমার পরের অগ্রিম: {balance}',
-      'en': 'Payment receipt — {shop}\nCustomer: {name}\nPaid: {amount} ({method})\nDate: {date}\nAdvance after payment: {balance}',
+      'bn': 'জমার রসিদ — {shop}\nকাস্টমার: {name}\nজমা: {amount} ({method})\nকথায়: {words}\nতারিখ: {date}\nজমার পরের অগ্রিম: {balance}',
+      'en': 'Payment receipt — {shop}\nCustomer: {name}\nPaid: {amount} ({method})\nIn words: {words}\nDate: {date}\nAdvance after payment: {balance}',
     },
     'receipt_pdf_subject': {
       'bn': 'জমার রসিদ — {name}',
@@ -2075,6 +2075,313 @@ class Lang {
     'unarchive_customer': {
       'bn': 'তালিকায় ফেরত আনুন',
       'en': 'Bring back to list',
+    },
+
+    // ----- v1.4.0: অফলাইনে কাস্টমার যোগ -----
+    'customer_created_offline': {
+      'bn': 'ইন্টারনেট নেই — কাস্টমার ফোনে জমা থাকল, ইন্টারনেট এলেই সার্ভারে উঠে যাবে',
+      'en': 'No internet — the customer is saved on the phone and will go to the server when internet returns',
+    },
+    'customer_pending_sync': {
+      'bn': 'সিঙ্ক বাকি',
+      'en': 'Sync pending',
+    },
+    'pending_op_customer': {
+      'bn': 'নতুন কাস্টমার',
+      'en': 'New customer',
+    },
+    'pending_op_note_create': {
+      'bn': 'নতুন নোট',
+      'en': 'New note',
+    },
+    'pending_op_note_update': {
+      'bn': 'নোট বদলানো',
+      'en': 'Note edit',
+    },
+    'pending_op_note_delete': {
+      'bn': 'নোট মোছা',
+      'en': 'Note delete',
+    },
+    'fill_name_phone_pin': {
+      'bn': 'নাম, মোবাইল নম্বর আর ৪ সংখ্যার পিন দিন',
+      'en': 'Enter name, mobile number and a 4-digit PIN',
+    },
+    // ----- v1.4.0: একই এন্ট্রি আবার -----
+    'repeat_entry': {
+      'bn': 'একই এন্ট্রি আবার',
+      'en': 'Repeat this entry',
+    },
+    'repeat_entry_title': {
+      'bn': 'একই এন্ট্রি আবার দেবেন?',
+      'en': 'Repeat this entry?',
+    },
+    'repeat_entry_body': {
+      'bn': '{type} {amount} আজকের তারিখে নতুন এন্ট্রি হিসেবে যোগ হবে।{note}',
+      'en': '{type} {amount} will be added as a new entry with today\'s date.{note}',
+    },
+    'repeat_entry_done': {
+      'bn': 'একই এন্ট্রি আবার দেওয়া হয়েছে',
+      'en': 'Entry repeated',
+    },
+    // ----- v1.4.0: অঙ্ক কথায় -----
+    'amount_in_words': {
+      'bn': 'কথায়: {words}',
+      'en': 'In words: {words}',
+    },
+    // ----- v1.4.0: আমার নোট -----
+    'my_notes': {
+      'bn': 'আমার নোট',
+      'en': 'My notes',
+    },
+    'my_notes_sub': {
+      'bn': 'শুধু আপনিই দেখতে পাবেন — অন্য কেউ নয়',
+      'en': 'Only you can see these — nobody else',
+    },
+    'my_notes_empty': {
+      'bn': 'কোনো নোট নেই। উপরের বোতামে নতুন নোট লিখুন।',
+      'en': 'No notes yet. Tap the button above to write one.',
+    },
+    'new_note': {
+      'bn': 'নতুন নোট',
+      'en': 'New note',
+    },
+    'edit_note': {
+      'bn': 'নোট বদলান',
+      'en': 'Edit note',
+    },
+    'note_hint': {
+      'bn': 'যেমন: কাল রহিমের কাছে যেতে হবে',
+      'en': 'e.g. Visit Rahim tomorrow',
+    },
+    'note_saved': {
+      'bn': 'নোট সংরক্ষণ হয়েছে',
+      'en': 'Note saved',
+    },
+    'note_saved_offline': {
+      'bn': 'ইন্টারনেট নেই — নোট ফোনে জমা থাকল, পরে সার্ভারে যাবে',
+      'en': 'No internet — the note is saved on the phone and will sync later',
+    },
+    'note_deleted': {
+      'bn': 'নোট মুছে ফেলা হয়েছে',
+      'en': 'Note deleted',
+    },
+    'delete_note_title': {
+      'bn': 'নোট মুছবেন?',
+      'en': 'Delete this note?',
+    },
+    'write_note_first': {
+      'bn': 'আগে নোট লিখুন',
+      'en': 'Write the note first',
+    },
+    // ----- v1.4.0: একসাথে অনেক কাস্টমার -----
+    'bulk_add_customers': {
+      'bn': 'একসাথে অনেক কাস্টমার',
+      'en': 'Add many customers',
+    },
+    'bulk_add_sub': {
+      'bn': 'কন্টাক্ট থেকে বাছুন, অথবা নাম-নম্বরের তালিকা বসান। আগে থেকে থাকা নম্বর বাদ যাবে।',
+      'en': 'Pick from contacts, or paste a name-number list. Numbers already added are skipped.',
+    },
+    'bulk_from_contacts': {
+      'bn': 'কন্টাক্ট থেকে বাছুন',
+      'en': 'Pick from contacts',
+    },
+    'bulk_paste_title': {
+      'bn': 'তালিকা বসান',
+      'en': 'Paste a list',
+    },
+    'bulk_paste_hint': {
+      'bn': 'প্রতি লাইনে একজন — যেমন:\nরহিম 01712345678\nকরিম, 01812345678',
+      'en': 'One person per line — e.g.\nRahim 01712345678\nKarim, 01812345678',
+    },
+    'bulk_add_btn': {
+      'bn': 'যোগ করুন',
+      'en': 'Add',
+    },
+    'bulk_result': {
+      'bn': '{added} জন যোগ হয়েছে, {skipped} জন বাদ গেছে (আগে থেকে ছিল বা নম্বর ঠিক নয়)',
+      'en': '{added} added, {skipped} skipped (already existed or invalid number)',
+    },
+    'bulk_result_offline': {
+      'bn': 'ইন্টারনেট নেই — {added} জন ফোনে জমা থাকল, ইন্টারনেট এলেই সার্ভারে উঠবে। {skipped} জন বাদ গেছে।',
+      'en': 'No internet — {added} saved on the phone and will sync later. {skipped} skipped.',
+    },
+    'bulk_none_found': {
+      'bn': 'তালিকায় ঠিকঠাক নাম-নম্বর পাওয়া যায়নি',
+      'en': 'No valid name-number found in the list',
+    },
+    'contacts_search_hint': {
+      'bn': 'নাম বা নম্বর খুঁজুন',
+      'en': 'Search name or number',
+    },
+    'contacts_selected': {
+      'bn': '{count} জন বাছাই করা হয়েছে',
+      'en': '{count} selected',
+    },
+    'contacts_none': {
+      'bn': 'কন্টাক্ট পাওয়া যায়নি, বা অনুমতি দেওয়া হয়নি',
+      'en': 'No contacts found, or permission was not given',
+    },
+    'already_customer': {
+      'bn': 'আগে থেকে আছে',
+      'en': 'Already added',
+    },
+    'bulk_pin_note': {
+      'bn': 'সবার প্রাথমিক পিন 1234 থাকবে — কাস্টমার পরে বদলে নিতে পারবেন',
+      'en': 'Everyone starts with PIN 1234 — customers can change it later',
+    },
+    // ----- v1.4.0: ওজনের হিসাব -----
+    'weight_calc': {
+      'bn': 'ওজন দিয়ে হিসাব',
+      'en': 'Calculate by weight',
+    },
+    'weight_qty': {
+      'bn': 'পরিমাণ',
+      'en': 'Quantity',
+    },
+    'weight_rate': {
+      'bn': 'দর (প্রতি কেজি/লিটার)',
+      'en': 'Rate (per kg/litre)',
+    },
+    'unit_kg': {
+      'bn': 'কেজি',
+      'en': 'kg',
+    },
+    'unit_gram': {
+      'bn': 'গ্রাম',
+      'en': 'gram',
+    },
+    'unit_litre': {
+      'bn': 'লিটার',
+      'en': 'litre',
+    },
+    'unit_ml': {
+      'bn': 'মিলিলিটার',
+      'en': 'ml',
+    },
+    // ----- v1.4.0: ভাংতি হিসাব -----
+    'change_calc': {
+      'bn': 'ভাংতি হিসাব',
+      'en': 'Change calculator',
+    },
+    'change_given': {
+      'bn': 'কাস্টমার কত টাকার নোট দিলেন',
+      'en': 'Note given by customer',
+    },
+    'change_return': {
+      'bn': 'ফেরত দিতে হবে: {amount}',
+      'en': 'Change to return: {amount}',
+    },
+    'change_short': {
+      'bn': 'আরো {amount} দিতে হবে',
+      'en': '{amount} more to pay',
+    },
+    'change_exact': {
+      'bn': 'ঠিকঠাক টাকা — ফেরত নেই',
+      'en': 'Exact amount — no change',
+    },
+    // ----- v1.4.0: গোপনীয়তা পর্দা -----
+    'privacy_screen': {
+      'bn': 'গোপনীয়তা পর্দা',
+      'en': 'Privacy screen',
+    },
+    'privacy_screen_sub': {
+      'bn': 'অন্য অ্যাপে গেলে হিসাবের স্ক্রিন ঢাকা থাকবে',
+      'en': 'Covers the account screen when you switch apps',
+    },
+    // ----- v1.4.0: নম্বর বদলানো -----
+    'change_phone': {
+      'bn': 'নম্বর বদলান',
+      'en': 'Change number',
+    },
+    'change_phone_title': {
+      'bn': 'কাস্টমারের নম্বর বদলাবেন?',
+      'en': 'Change customer number?',
+    },
+    'change_phone_body': {
+      'bn': 'পুরনো হিসাব সব নতুন নম্বরেই থাকবে। কাস্টমারকে নতুন নম্বর দিয়ে আবার লগইন করতে হবে।',
+      'en': 'All old records stay with the new number. The customer will need to log in again with the new number.',
+    },
+    'new_mobile_number': {
+      'bn': 'নতুন মোবাইল নম্বর',
+      'en': 'New mobile number',
+    },
+    'phone_changed': {
+      'bn': 'নম্বর বদলানো হয়েছে',
+      'en': 'Number changed',
+    },
+    'phone_invalid': {
+      'bn': 'ঠিকঠাক মোবাইল নম্বর দিন (01 দিয়ে শুরু, ১১ সংখ্যা)',
+      'en': 'Enter a valid mobile number (starts with 01, 11 digits)',
+    },
+    'sync_first': {
+      'bn': 'আগে সিঙ্ক করুন — এই কাস্টমার এখনো সার্ভারে ওঠেনি',
+      'en': 'Sync first — this customer is not on the server yet',
+    },
+    // ----- v1.4.0: সাহায্য গাইড -----
+    'help_guide': {
+      'bn': 'সাহায্য',
+      'en': 'Help',
+    },
+    'help_sub': {
+      'bn': 'ভিডিও দেখুন, অথবা ধাপে ধাপে লেখা পড়ুন',
+      'en': 'Watch the video, or read the steps',
+    },
+    'help_watch_video': {
+      'bn': 'ভিডিও দেখুন',
+      'en': 'Watch video',
+    },
+    'help_video_failed': {
+      'bn': 'ভিডিও চলছে না — ইন্টারনেট দেখুন, নিচের লেখা পড়েও বোঝা যাবে',
+      'en': 'Video is not playing — check internet; the steps below explain it too',
+    },
+    'help_customer_title': {
+      'bn': 'কাস্টমার যোগ করা',
+      'en': 'Adding a customer',
+    },
+    'help_customer_steps': {
+      'bn': '১. নিচের "গ্রাহক" বোতামে যান।\n২. "নতুন কাস্টমার" বোতাম চাপুন।\n৩. নাম, মোবাইল নম্বর আর পিন দিন — অথবা "কন্টাক্ট থেকে যোগ করুন" চাপলে ফোনের কন্টাক্ট থেকে নাম-নম্বর বসে যাবে।\n৪. "তৈরি করুন" চাপুন। ইন্টারনেট না থাকলেও কাস্টমার ফোনে জমা থাকবে, ইন্টারনেট এলেই সার্ভারে উঠে যাবে।\n৫. একসাথে অনেকজন যোগ করতে "একসাথে অনেক কাস্টমার" ব্যবহার করুন।',
+      'en': '1. Go to the "Customers" button below.\n2. Tap "New customer".\n3. Enter name, mobile number and PIN — or tap "Add from contacts" to fill from your phone contacts.\n4. Tap "Create". Even without internet the customer stays on the phone and syncs later.\n5. To add many at once, use "Add many customers".',
+    },
+    'help_entry_title': {
+      'bn': 'বাকি / জমা এন্ট্রি দেওয়া',
+      'en': 'Giving due / payment entries',
+    },
+    'help_entry_steps': {
+      'bn': '১. গ্রাহক তালিকা থেকে কাস্টমারের নামে চাপুন।\n২. নিচের "এন্ট্রি যোগ করুন" বোতাম চাপুন।\n৩. বাকি না জমা বেছে নিন, টাকার পরিমাণ দিন। জমা হলে ক্যাশ/বিকাশ/নগদ বেছে নিন।\n৪. ওজনে বাকি দিলে "ওজন দিয়ে হিসাব" খুলে পরিমাণ আর দর দিন — টাকা নিজে হিসাব হবে।\n৫. জমা নেওয়ার সময় কাস্টমার বড় নোট দিলে "ভাংতি হিসাব"-এ নোটের টাকা দিলেই ফেরত কত দেখাবে।\n৬. একই এন্ট্রি আবার দিতে এন্ট্রির পাশের আবার-বোতাম চাপুন।',
+      'en': '1. Tap the customer name in the list.\n2. Tap "Add entry" below.\n3. Choose due or payment and enter the amount. For payment choose cash/bKash/Nagad.\n4. For weight-based due, open "Calculate by weight" and enter quantity and rate — the amount is calculated for you.\n5. If the customer gives a big note, enter it in "Change calculator" to see the change.\n6. To repeat an entry, tap the repeat button beside it.',
+    },
+    'help_reminder_title': {
+      'bn': 'বাকির রিমাইন্ডার পাঠানো',
+      'en': 'Sending due reminders',
+    },
+    'help_reminder_steps': {
+      'bn': '১. যার বাকি আছে, তার নামে চাপুন।\n২. উপরের মেসেজ বোতাম চাপুন।\n৩. SMS বা WhatsApp বেছে নিন — তৈরি মেসেজ খুলবে, পাঠিয়ে দিন।\n৪. সবাইকে একসাথে পাঠাতে হোমের "সবাইকে রিমাইন্ডার" ব্যবহার করুন।\n৫. নির্দিষ্ট দিনে নিজে নিজে মনে করাতে সেটিংসে অটো রিমাইন্ডার চালু করুন।',
+      'en': '1. Tap the customer who owes money.\n2. Tap the message button at the top.\n3. Choose SMS or WhatsApp — a ready message opens, just send it.\n4. To remind everyone, use "Remind everyone" on the home screen.\n5. For automatic reminders on set days, turn on auto reminder in Settings.',
+    },
+    'help_backup_title': {
+      'bn': 'Google Drive ব্যাকআপ',
+      'en': 'Google Drive backup',
+    },
+    'help_backup_steps': {
+      'bn': '১. "আরও" থেকে সেটিংসে যান।\n২. গুগল ব্যাকআপ অংশে নিজের Gmail বেছে কানেক্ট করুন।\n৩. প্রতিদিন রাত ১২টায় নিজে নিজে ব্যাকআপ হবে (ইন্টারনেট থাকলে)।\n৪. যার যার ব্যাকআপ শুধু তার নিজের Drive-এই থাকে।\n৫. ফোন হারালে নতুন ফোনে লগইন করে সেটিংস থেকে রিস্টোর করুন।',
+      'en': '1. Go to Settings from "More".\n2. In the Google backup section, pick your Gmail and connect.\n3. Backup runs automatically every night at 12 (with internet).\n4. Everyone\'s backup stays only in their own Drive.\n5. If you lose your phone, log in on the new phone and restore from Settings.',
+    },
+    'help_report_title': {
+      'bn': 'রিপোর্ট ও হিসাবের PDF',
+      'en': 'Reports and account PDF',
+    },
+    'help_report_steps': {
+      'bn': '১. নিচের "রিপোর্ট" বোতামে মাসের হিসাব দেখুন।\n২. কাস্টমারের পেজ থেকে পুরো হিসাব PDF করে WhatsApp-এ পাঠানো যায়।\n৩. হোম থেকে সব বাকির তালিকার PDF-ও বানানো যায়।\n৪. জমা নিলে রসিদ আসে — টাকার অঙ্ক কথায়ও লেখা থাকে।',
+      'en': '1. See the monthly report from the "Report" button below.\n2. From a customer page, send the full account as PDF on WhatsApp.\n3. The home screen can also make a PDF of all dues.\n4. Taking a payment shows a receipt — the amount is also written in words.',
+    },
+    'help_update_title': {
+      'bn': 'অ্যাপ আপডেট',
+      'en': 'App update',
+    },
+    'help_update_steps': {
+      'bn': '১. নতুন সংস্করণ এলে অ্যাপ নিজেই জানাবে।\n২. "এখনই আপডেট করুন" চাপলে অ্যাপের ভিতরেই ডাউনলোড হবে।\n৩. ডাউনলোড শেষে ইনস্টল চাইবে — ইনস্টল করুন।\n৪. আপডেট না করলে অ্যাপ চলবে না, যাতে কেউ নতুন সুবিধা মিস না করে।\n৫. হিসাব/ডাটা আপডেটে মুছে যায় না।',
+      'en': '1. The app tells you when a new version arrives.\n2. Tap "Update now" and it downloads inside the app.\n3. After download it asks to install — install it.\n4. The app will not run without updating, so nobody misses new features.\n5. Your records are not deleted by an update.',
     },
   };
 }

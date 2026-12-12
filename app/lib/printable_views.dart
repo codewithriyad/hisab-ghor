@@ -134,6 +134,13 @@ class LedgerPdfView extends StatelessWidget {
             return (b.label, b.amount);
           }(),
         ]),
+        const SizedBox(height: 8),
+        Text(
+            Lang.t('amount_in_words').replaceAll(
+                '{words}',
+                takaInWords(
+                    totals.balance < 0 ? -totals.balance : totals.balance)),
+            style: _t(14)),
       ]),
     );
   }
@@ -299,6 +306,11 @@ class ReceiptPdfView extends StatelessWidget {
         const SizedBox(height: 6),
         Text(Lang.t('receipt_amount').replaceAll('{amount}', taka(amount)),
             style: _t(22, weight: FontWeight.bold)),
+        const SizedBox(height: 6),
+        Text(
+            Lang.t('amount_in_words')
+                .replaceAll('{words}', takaInWords(amount)),
+            style: _t(15)),
         const SizedBox(height: 6),
         Text(Lang.t('receipt_method').replaceAll('{method}', _methodLabel),
             style: _t(16)),

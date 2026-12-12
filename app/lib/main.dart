@@ -13,12 +13,14 @@ import 'expense_screen.dart';
 import 'lang.dart';
 import 'models.dart';
 import 'permission_setup.dart';
+import 'privacy_screen.dart';
 import 'report_screen.dart';
 import 'screens.dart';
 import 'local_db.dart';
 import 'settings_screen.dart';
 import 'update_check.dart';
 import 'v138_screens.dart';
+import 'v140_screens.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -64,6 +66,9 @@ class _HisabGhorAppState extends State<HisabGhorApp>
   // পরের কিছুক্ষণ resume এলেও লক নয়।
   bool _wasPaused = false;
   DateTime? _unlockedAt;
+  // গোপনীয়তা পর্দা — অ্যাপ পেছনে গেলে হিসাবের স্ক্রিন ঢাকা
+  // থাকে। শুধু দেখার ঢাকনা; লক/আনলকের যুক্তি আগের মতোই।
+  bool _privacyCover = false;
 
   @override
   void initState() {
@@ -81,6 +86,19 @@ class _HisabGhorAppState extends State<HisabGhorApp>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) _wasPaused = true;
+    // গোপনীয়তা পর্দা: অ্যাপ সামনে না থাকলেই ঢাকনা, ফিরলেই
+    // খুলে যায়। বায়োমেট্রিক প্রম্পটের সময়ও ঢাকনা পেছনে
+    // থাকে — আনলকের যুক্তিতে কোনো বদল নেই।
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      if (PrivacyScreen.enabledNotifier.value && !_privacyCover) {
+        setState(() => _privacyCover = true);
+      }
+    }
+    if (state == AppLifecycleState.resumed && _privacyCover) {
+      setState(() => _privacyCover = false);
+    }
     // সত্যিকারের ব্যাকগ্রাউন্ড থেকে ফিরলেই আবার লক
     // (চালু থাকলে + লগইন থাকলে)।
     if (state == AppLifecycleState.resumed && _wasPaused) {
@@ -105,6 +123,7 @@ class _HisabGhorAppState extends State<HisabGhorApp>
 
   Future<void> _init() async {
     await api.load();
+    await PrivacyScreen.load();
     final p = await SharedPreferences.getInstance();
     _dark = p.getBool('dark_mode') ?? false;
     // শুরুর পারমিশন স্ক্রিন একবার দেখানো হয়েছে কি না।
@@ -265,6 +284,11 @@ class _HisabGhorAppState extends State<HisabGhorApp>
         ),
       ),
       themeMode: _dark ? ThemeMode.dark : ThemeMode.light,
+      builder: (context, child) => Stack(children: [
+        if (child != null) child,
+        if (_privacyCover)
+          const Positioned.fill(child: PrivacyCover()),
+      ]),
       home: _loading
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : (me != null && _locked)
@@ -509,6 +533,35 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 const SizedBox(height: 12),
               ],
+              if (me.isShopkeeper) ...[
+                _moreButton(
+                  icon: Icons.sticky_note_2,
+                  label: Lang.t('my_notes'),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) =>
+                              MyNotesScreen(api: widget.api, me: me)),
+                    );
+                  },
+                ),
+                const SizedBox(height: 12),
+              ],
+              _moreButton(
+                icon: Icons.help_outline,
+                label: Lang.t('help_guide'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const HelpScreen()),
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
               _moreButton(
                 icon: Icons.settings,
                 label: Lang.t('tab_settings'),
